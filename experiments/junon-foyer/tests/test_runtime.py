@@ -10,6 +10,7 @@ def test_runtime_switches_saves_without_touching_vanilla_flags():
     lua = LuaRuntime(unpack_returned_tuples=True)
     lua.execute(PATHS_STUB)
     lua.globals().gate_module = lua.execute((scripts / 'gate.lua').read_text())
+    lua.globals().game_thread_gate_module = lua.execute((scripts / 'game_thread_gate.lua').read_text())
     lua.execute('''
         own = 'stfMod_JunonColosseum_RocheDefeated'
         access_key = 'stfMod_JunonColosseum_AccessEnabled'
@@ -29,6 +30,7 @@ def test_runtime_switches_saves_without_touching_vanilla_flags():
             GetPlayer=function() if loaded then return pawn end end
         } end
         package.preload.gate = function() return gate_module end
+        package.preload.game_thread_gate = function() return game_thread_gate_module end
         package.preload.foyer = function() return {tick=function() end, hide_for_battle=function() hidden=hidden+1 end,
             preload_mesh=function() preloads=preloads+1 end} end
         package.preload.invitation = function() return {tick=function() end} end
@@ -38,6 +40,8 @@ def test_runtime_switches_saves_without_touching_vanilla_flags():
         package.preload.devtools = function() return {tick=function() end} end
         package.preload.branding = function() return {tick=function() end, register=function() end} end
         package.preload.compat = function() return {tick=function() end} end
+        hooks, game_thread_calls = {}, 0
+        RegisterHook = function(name, pre, post) hooks[name] = post; return 1, 2 end
         FName = function(s) return s end
         local db = {IsValid=valid, GetChapterProgress=function() return progress end,
             GetItemNumBP=function() return item_count end,
@@ -64,7 +68,7 @@ def test_runtime_switches_saves_without_touching_vanilla_flags():
                 IsDuringBattle=function() battle_queries=battle_queries+1;return battle end} end
             return {IsValid=valid}
         end
-        ExecuteInGameThread=function(f) f() end
+        ExecuteInGameThread=function(f) game_thread_calls=game_thread_calls+1; f() end
         LoopAsync=function(ms,f) tick=f end
         io.open=function() return {
             write=function(self,s) receipt=s end, close=function() end
@@ -74,6 +78,10 @@ def test_runtime_switches_saves_without_touching_vanilla_flags():
     ''')
     lua.execute((scripts / 'main.lua').read_text())
     tick = lua.globals().tick
+    tick()
+    assert lua.globals().game_thread_calls == 0  # nothing on the game thread before the game possesses a pawn
+    lua.execute('hooks["/Script/Engine.PlayerController:ClientRestart"]()')
+    assert lua.globals().game_thread_calls == 1  # the gate's first call, from the hook
     tick()
     assert len(lua.globals().writes) == 0
     assert json.loads(lua.globals().receipt)['verified'] is False

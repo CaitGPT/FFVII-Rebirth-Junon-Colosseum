@@ -201,7 +201,20 @@ def runtime():
         os.remove = function() end
     """)
     lua.execute("wheel = require('buffwheel')")
+    # The course logic's tests: every battle in the ring is a round (the gate on story battles has its own tests).
+    lua.execute("wheel.ONLY_OUR_BATTLES = false")
     lua.execute(INFUSION_HELPERS)
+    return lua
+
+
+def gated_runtime():
+    """As the game runs it: a course starts only in our own battles."""
+    lua = runtime()
+    lua.execute("""
+        wheel.ONLY_OUR_BATTLES = true
+        removed = {}
+        os.remove = function(path) removed[#removed+1] = path end
+    """)
     return lua
 
 
@@ -283,6 +296,54 @@ def test_battles_outside_the_arena_are_ignored():
         for _, p in ipairs(party) do p.K2_GetActorLocation = function() return {X=0, Y=0, Z=0} end end
         for _ = 1, 3 do tick(true); spawn('EN1'); tick(true, 5); wipe(); tick(true); tick(false, 15) end
         assert(#shown == 0 and #calls == 0)
+    ''')
+
+
+def test_a_story_battle_in_the_hangar_is_not_a_course():
+    """Owner 2026-11-28: the Chapter 4 Roche fight (same hangar as our arena) was offered infusions."""
+    lua = gated_runtime()
+    lua.execute('''
+        tick(true); spawn('EN0007_01_Soldier3rd_Locche_C_1'); spawn('VE1004_01_ArmoredShinrabike_Locche_C_2')
+        tick(true, 10)
+        assert(#shown == 0 and #calls == 0 and not game_paused and not wheel.course_active())
+        wipe(); tick(true); tick(false, 130)
+        assert(#shown == 0 and #calls == 0)
+    ''')
+
+
+def test_a_round_the_helper_armed_starts_the_course():
+    lua = gated_runtime()
+    lua.execute('''
+        tick(true)                                  -- the battle has begun; our round not armed yet
+        assert(not wheel.course_active())
+        territory = 'terVR_COL30_Gen_00_010'        -- the helper reports it
+        spawn('EN1'); tick(true, 3)
+        assert(wheel.course_active() and #shown == 1)
+    ''')
+
+
+def test_a_course_picked_in_the_menu_starts_without_the_helper():
+    lua = gated_runtime()
+    lua.execute('''
+        menu_title = data.courses[1].title
+        tick(true); spawn('EN1'); tick(true, 3)
+        assert(wheel.course_active() and #shown == 1)
+    ''')
+
+
+def test_the_round_file_goes_when_the_game_starts_and_when_a_course_ends():
+    lua = gated_runtime()
+    lua.execute('''
+        local function gone()
+            local n = 0
+            for _, path in ipairs(removed) do if path:find('junon%-round%.txt') then n = n + 1 end end
+            return n
+        end
+        tick(false)
+        assert(gone() == 1, 'at start')
+        territory = 'terVR_COL30_Gen_00_010'
+        tick(true); spawn('EN1'); tick(true, 3); refuse(); wipe(); tick(true); tick(false, 130)
+        assert(gone() == 2, 'at the course end')
     ''')
 
 

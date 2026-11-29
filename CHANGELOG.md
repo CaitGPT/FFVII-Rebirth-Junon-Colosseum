@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.2: no infusions in the story's Roche fight, and a message when another mod hides the courses
+
+- The colosseum's Mako infusions were offered in the story's Chapter 4 fight with Roche, which takes place in the
+  same Junon hangar as the colosseum. A course now starts only in one of the mod's own battles: once the helper has
+  set up one of its rounds, or after you picked a course at the colosseum. Other battles there are the game's own.
+- With Simulator Upgrade's standard files (`SimulatorUpgrade_9200_P`) installed beside this mod, a press on the
+  noticeboard went to a black "Get Ready" screen, and the game then stopped. That archive replaces the game's
+  `Colosseum` tables and loads after ours, so none of our 14 courses was left in them. Simulator Upgrade ships a
+  version for Junon Colosseum players (`SimulatorUpgrade_JunonCompat_9200_P`) that keeps them. The noticeboard now
+  checks that our courses are in the tables the game loaded; when they are not, it offers no course and says why,
+  in a window in the game and in UE4SS.log, naming Simulator Upgrade's compatible files when that is the cause.
+
 ## 1.2.1: a clear message for the other 1.005 UE4SS settings
 
 - With the 1.005 UE4SS build from RE-UE4SS FF7R's Files tab, the noticeboard appeared but had no Check point, so
