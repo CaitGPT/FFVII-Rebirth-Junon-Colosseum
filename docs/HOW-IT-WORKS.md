@@ -211,6 +211,15 @@ Not yet checked in the game: Roche's Chapter 11 drop, the arrival grant, a Chapt
 size of Darkside's extra potency, Turbulent Spirit's 60 s, most accessory effects, and unboosted balance beyond
 course 1.
 
+## Another archive over our tables
+
+An archive that replaces the same tables and loads after ours (a higher number before `_P`) hides our rows. Live
+2026-11-28 and 29, Simulator Upgrade's standard archive did that: the board went straight to a black "Get Ready" and
+the game stopped, out of memory or on a bad read, with only game code on the stack. Its
+`SimulatorUpgrade_JunonCompat_9200_P` version is built on our tables and keeps the courses. The helper's round shuffle
+already finds each course's round list in the loaded `Colosseum` table; `compat.lua` reads its answer (`lists=0` in
+`junon-rounds.ack`), and then `foyer.lua` withholds the board's Check point and shows the reason once a session. 🟡
+
 ## Limits
 
 - Rarely, the game stops on a black "Get Ready" or loading screen and never continues. We have seen it in the game's

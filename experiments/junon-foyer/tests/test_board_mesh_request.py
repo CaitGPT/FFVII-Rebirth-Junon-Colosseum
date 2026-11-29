@@ -82,6 +82,10 @@ StaticFindObject = function(path)
     if path == '/Script/EndGame.Default__EndFieldAPI' then
         return {IsValid=valid, IsDuringBattle=function() return false end}
     end
+    if path == '/Script/EndGame.Default__EndMenuAPI' then
+        return {IsValid=valid, ShowMessageWindow=function(self, ctx, text, labels)
+            messages = (messages or 0) + 1; message_text = text end}
+    end
     return {IsValid=valid}
 end
 io.open = function() return {write=function(_, s) receipt = s end, close=function() end} end
@@ -93,6 +97,8 @@ package.preload.battle_plan = function() return {
         return true, 'loaded_visible'
     end,
     error=function() return '' end, package=function() return 'plan' end} end
+package.preload.compat = function() return {read_courses=function() return courses or 'unknown' end,
+    courses_message=function() return 'courses missing' end} end
 foyer = foyer_chunk()
 db = {GetItemNumBP=function() return 1 end}
 function run_tick() foyer.tick(db, pawn, {board_enabled=true}) end
@@ -280,3 +286,37 @@ def test_a_queued_mesh_load_the_helper_deferred_is_asked_again():
     g.run_tick()
     assert first.destroyed is True
     assert g.markers == 2 and json.loads(g.receipt)['mesh_request'] == 'queued'
+
+
+def test_no_check_point_when_our_courses_are_missing_from_the_table():
+    """Live 2026-11-28/29: another archive's Colosseum table without our rows; a press
+    on the board stopped the game. The board stays, its Check point goes, once said why."""
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(PATHS_STUB)
+    lua.globals().foyer_chunk = lua.eval('load')((SCRIPTS / 'foyer.lua').read_text())
+    lua.execute(HARNESS, True, False, None)
+    g = lua.globals()
+    g.run_tick()
+    g.run_tick()
+    assert g.spawned_points == 1  # no verdict yet: the board works as before
+    lua.execute("courses = 'missing'")
+    g.run_tick()
+    receipt = json.loads(g.receipt)
+    assert receipt['state'] == 'courses_missing_from_colosseum_table'
+    assert receipt['point_spawned'] is False and receipt['display_spawned'] is True
+    assert g.messages == 1 and g.message_text == 'courses missing'
+    g.run_tick()
+    g.run_tick()
+    assert g.messages == 1 and g.spawned_points == 1  # said once; never spawned again
+
+
+def test_courses_present_spawn_the_check_point():
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(PATHS_STUB)
+    lua.globals().foyer_chunk = lua.eval('load')((SCRIPTS / 'foyer.lua').read_text())
+    lua.execute("courses = 'present'")
+    lua.execute(HARNESS, True, False, None)
+    g = lua.globals()
+    g.run_tick()
+    g.run_tick()
+    assert g.spawned_points == 1 and g.messages is None

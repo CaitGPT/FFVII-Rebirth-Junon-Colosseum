@@ -39,4 +39,61 @@ function M.tick(db)
     if db:IsStoryFlag(FName(FLAG)) ~= want then db:SetStoryFlagBP(FName(FLAG), want) end
 end
 
+-- Are our courses in the Colosseum table the game loaded? Another mod's archive
+-- that replaces that table, built without our rows and loading after ours,
+-- hides all 14 (live 2026-11-28 and 29, Simulator Upgrade's standard archive
+-- installed beside ours: a press on the board went straight to a black
+-- "Get Ready", then the game stopped, out of memory or on a bad read). The
+-- native helper finds each course's round list in the loaded table and appends
+-- "applied ok=.. bad=.. lists=N .." to junon-rounds.ack for every draw; lists=0
+-- means not one course is there. 'unknown' until the helper has answered this
+-- session (or for good, if its version check switched it off).
+local ACK = paths.mod..'junon-rounds.ack'
+local function size(path)
+    local f = io.open(path, 'rb')
+    if not f then return 0 end
+    local n = f:seek('end') or 0
+    f:close()
+    return n
+end
+local ack_from = size(ACK) -- earlier sessions' lines
+M.courses = 'unknown'
+function M.read_courses()
+    if M.courses ~= 'unknown' then return M.courses end -- the tables don't change in a session
+    local f = io.open(ACK, 'rb')
+    if not f then return M.courses end
+    local n = f:seek('end') or 0
+    if n < ack_from then ack_from = 0 end -- the file was emptied since
+    f:seek('set', ack_from)
+    local text = f:read('a') or ''
+    f:close()
+    for lists in text:gmatch('applied ok=%d+ bad=%d+ lists=(%d+)') do
+        M.courses = tonumber(lists) > 0 and 'present' or 'missing'
+    end
+    return M.courses
+end
+
+-- Archives known to replace the Colosseum tables without our rows, and what to
+-- install instead. UE4SS's Mods folder is End/Binaries/Win64/ue4ss/Mods or, in
+-- the other UE4SS build, End/Binaries/Win64/Mods.
+M.CONFLICTS = {
+    {file = 'SimulatorUpgrade_9200_P.utoc', mod = 'Simulator Upgrade',
+     fix = 'install its JunonCompat files (SimulatorUpgrade_JunonCompat_9200_P) instead of SimulatorUpgrade_9200_P.'},
+}
+function M.conflict()
+    for _, up in ipairs({'../../../../../Content/Paks/~mods/', '../../../../Content/Paks/~mods/'}) do
+        for _, c in ipairs(M.CONFLICTS) do
+            local f = io.open(paths.mod..up..c.file, 'rb')
+            if f then f:close(); return c end
+        end
+    end
+    return nil
+end
+function M.courses_message()
+    local text = "Junon Colosseum's courses are missing from the game's Colosseum table: another mod's archive replaces it and loads after ours."
+    local c = M.conflict()
+    if c then return text..' For '..c.mod..', '..c.fix end
+    return text..' Install that mod\'s Junon Colosseum version if it has one.'
+end
+
 return M

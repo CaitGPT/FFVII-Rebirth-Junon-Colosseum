@@ -3,6 +3,7 @@ local paths = require('paths')
 -- foyer, the native helper loads it (see request_mesh).
 local M = {}
 local battle_plan=require('battle_plan')
+local compat=require('compat')
 local ROOT = paths.telemetry('junon-colosseum-foyer.json')
 local flag='stfMod_JunonColosseum_RocheDefeated'
 local board_id='oblMod_JunonColosseum_Noticeboard'
@@ -502,6 +503,17 @@ local function spawn_point(pawn)
         gameplay:FinishSpawningActor(point,transform)
     end
 end
+-- Our courses are not in the loaded Colosseum table (compat.read_courses): the
+-- board would start a course the game cannot build. Say why, once a session.
+local explained=false
+local function explain_missing(pawn)
+    if explained then return end
+    explained=true
+    local text=compat.courses_message()
+    print('[JunonColosseum] board closed: '..text..'\n')
+    local menu=StaticFindObject('/Script/EndGame.Default__EndMenuAPI')
+    if valid(menu) then pcall(function() menu:ShowMessageWindow(pawn,text,{'OK'},2) end) end
+end
 -- Opt-in (junon-positions.on in the dev.txt telemetry folder): every 2 s in
 -- battle, append each character's distance from the arena floor's centre to
 -- junon-positions.tsv. The floor is a ~20 m-radius circle (navmesh view,
@@ -635,6 +647,12 @@ function M.tick(db,pawn,policy)
             next_fit=os.time()+5
             local okf,errf=pcall(fit_spawn_points)
             if not okf then fit_state='failed: '..tostring(errf) end
+        end
+        if compat.read_courses()=='missing' then
+            if valid(point) then point:K2_DestroyActor();point=nil end
+            explain_missing(pawn)
+            write('courses_missing_from_colosseum_table')
+            return
         end
         spawn_point(pawn)
         if valid(point) then point:SetActorHiddenInGame(false) end

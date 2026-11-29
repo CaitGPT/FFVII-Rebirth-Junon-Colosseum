@@ -1299,6 +1299,7 @@ function M.tick(db, battle)
         math.randomseed(os.time()); draw_rounds()
         new_run('idle')  -- no accessory infusions left from an earlier session
         paths.remove('junon-stall.on')  -- nor a stall switch from an earlier session
+        os.remove(CURRENT)  -- nor the helper's last round from an earlier session (see M.ONLY_OUR_BATTLES)
         paths.remove('junon-spawnstall.on')
     end
     local api = StaticFindObject('/Script/EndGame.Default__EndBattleAPI')
@@ -1336,6 +1337,7 @@ function M.tick(db, battle)
             end
             if result or idle > 120 then
                 log('course_end\trounds='..round..'\tpicks='..#picks); reset(); dark_reset(); unstall(); unstall_spawn()
+                os.remove(CURRENT)  -- the course's last round is over (see M.ONLY_OUR_BATTLES)
                 new_run('idle')  -- no accessories: the helper removes them all
                 draw_rounds() -- a fresh draw for the next run
             end
@@ -1348,6 +1350,12 @@ function M.tick(db, battle)
     end
     if not in_round then
         if not in_arena(api:GetPartyLeader()) then return end
+        -- Owner 2026-11-28: the story's Chapter 4 Roche fight takes place in this same hangar, and it was offered
+        -- infusions. So a course starts only once it is one of ours: the helper has armed one of our rounds
+        -- (junon-round.txt names it; removed when the game starts and when a course ends, so an old one can't
+        -- count) or the player picked a course in the colosseum menu (branding.lua). Until then the battle is
+        -- the game's own, and nothing here touches it.
+        if not active and M.ONLY_OUR_BATTLES and not current_territory() and not menu_course() then return end
         if not active then
             reset(); dark_reset(); active = true
             log('course_start')
@@ -1543,6 +1551,8 @@ function M.draws() return draws end
 -- True from a course's first round until its end (result screen or two idle
 -- minutes): the arena levels must stay loaded all that time (foyer.lua).
 function M.course_active() return active end
+-- Courses start only in our own battles (see the start of a round in M.tick). Tests of the course logic turn it off.
+M.ONLY_OUR_BATTLES = true
 -- One offer's infusions as the window would draw them (for tests).
 function M.draw_offer(n, after_boss) return draw(n, after_boss) end
 -- The run token the helper must echo (for tests).

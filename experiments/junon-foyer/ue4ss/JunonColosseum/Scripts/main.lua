@@ -1,6 +1,8 @@
 local paths = require('paths')
 local helpers = require('UEHelpers')
 local gate = require('gate')
+-- No ExecuteInGameThread before the game is up (game_thread_gate.lua says why). Not the loader-state gate above.
+local game_thread = require('game_thread_gate')
 local foyer = require('foyer')
 local invitation = require('invitation')
 local flow = require('flow')
@@ -134,16 +136,18 @@ local function tick()
         foyer.tick(db,pawn,policy)
     end
 end
--- Register the game-thread callback during mod loading, never for the first
--- time while a save is playing. No hot reload or per-frame object scans.
-pcall(ExecuteInGameThread,function() end)
+-- No game-thread call until the game is up: one queued while mods start stops
+-- the game under Proton (2026-11-27). The gate makes this mod's first call on
+-- the game thread, when the game first possesses a pawn. No hot reload or
+-- per-frame object scans.
+game_thread.start(function(line) print('[JunonColosseum] '..line..'\n') end)
 pcall(branding.register) -- before any colosseum menu exists
 pcall(buffwheel.start_poll) -- Darkside's HP cost: a 200 ms ability read, armed only in its rounds
 LoopAsync(1000,function()
     if halted then return true end
-    if busy then return false end
+    if busy or not game_thread.is_ready() then return false end
     busy=true
-    ExecuteInGameThread(function()
+    game_thread.run(function()
         local ok,err=pcall(tick)
         busy=false
         if not ok then emit({verified=false,reason='gate_runtime_error',error=tostring(err)}); halted=true end

@@ -141,6 +141,11 @@ Junon Colosseum works alongside our [Training Dummy](https://github.com/CaitGPT/
   three Combat Simulator courses too. They appear only while Training Dummy is installed and enabled, so one package
   works with or without it. Keep Training Dummy's own files as they are.
 - Biome Randomizer and Battle Meters change no tables this mod uses.
+- [Simulator Upgrade](https://www.nexusmods.com/finalfantasy7rebirth/mods/2548) replaces the same colosseum tables and
+  loads after ours. Install its `JunonCompat` files (`SimulatorUpgrade_JunonCompat_9200_P`) instead of
+  `SimulatorUpgrade_9200_P`, never both; they keep our courses. With the standard files, the noticeboard offers no
+  course and shows a message saying this.
+- [No Popups](https://github.com/CaitGPT/FFVII-Rebirth-No-Popups): use its "with Junon Colosseum" version.
 
 Other mods that replace any of the tables listed in [How it works](docs/HOW-IT-WORKS.md#tables) will conflict.
 
