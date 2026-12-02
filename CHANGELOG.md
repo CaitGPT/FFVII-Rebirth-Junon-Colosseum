@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.3: every course row in the Junon look, and less work on the game's main thread
+
+- Some locked course rows on the colosseum menu kept the Gold Saucer's light look, while the rest were in Junon's
+  dark steel. The menu builds its rows while its opening animation plays, and only the rows that already existed
+  were restyled. Each row is now restyled as the menu builds it.
+- The mod did small, regular jobs on the game's main thread in every part of the world: its helper checked two
+  request files and rewrote its loader status file five times a second, and the menu styling queued a check twenty
+  times a second. Each of these can delay a frame. The helper now does its file work on its own thread and writes
+  the status file only when it changes (and once a second), and the menu styling runs only while a colosseum menu
+  is showing, one queued call at a time. The game classes the mod uses are looked up once instead of on every use.
+
 ## 1.2.2: no infusions in the story's Roche fight, and a message when another mod hides the courses
 
 - The colosseum's Mako infusions were offered in the story's Chapter 4 fight with Roche, which takes place in the

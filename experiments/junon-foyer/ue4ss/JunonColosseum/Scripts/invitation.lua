@@ -6,9 +6,11 @@ local started,verified=nil,false
 local ROOT = paths.telemetry('junon-colosseum-invitation.json')
 local function write(state,count)
     if not ROOT then return end
+    local text='{"state":"'..state..'","count":'..tostring(count)..',"timestamp_utc":"'..os.date('!%Y-%m-%dT%H:%M:%SZ')..'","native_receipt_verified":'..tostring(state=='verified_native_inventory')..'}'
+    if paths.unchanged and paths.unchanged(ROOT,text) then return end -- every second: write changes only
     local f=io.open(ROOT..'.tmp','wb')
     if not f then return end
-    f:write('{"state":"'..state..'","count":'..tostring(count)..',"timestamp_utc":"'..os.date('!%Y-%m-%dT%H:%M:%SZ')..'","native_receipt_verified":'..tostring(state=='verified_native_inventory')..'}')
+    f:write(text)
     f:close();os.remove(ROOT);os.rename(ROOT..'.tmp',ROOT)
 end
 function M.tick(db,pawn,policy)

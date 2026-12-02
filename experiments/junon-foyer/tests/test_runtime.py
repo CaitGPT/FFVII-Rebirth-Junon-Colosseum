@@ -62,7 +62,12 @@ def test_runtime_switches_saves_without_touching_vanilla_flags():
                 writes[#writes+1]={key,value}
                 if key == own then stored=value elseif key == access_key then access_stored=value elseif key == 'stfMod_JunonColosseum_ExitEnabled' then exit_stored=value elseif key == 'stfMod_JunonColosseum_NeedsInvitation' then needs_stored=value else guard_stored=value end
             end}
+        script_lookups, script_paths = 0, {}
         StaticFindObject=function(path)
+            if path:sub(1, 8) == '/Script/' then
+                script_lookups = script_lookups + 1
+                script_paths[path] = true
+            end
             if path == '/Script/EndGame.Default__EndDataBaseAPI' then return db end
             if path == '/Script/EndGame.Default__EndFieldAPI' then return {IsValid=valid,
                 IsDuringBattle=function() battle_queries=battle_queries+1;return battle end} end
@@ -95,6 +100,9 @@ def test_runtime_switches_saves_without_touching_vanilla_flags():
     tick()
     assert json.loads(lua.globals().receipt)['enabled'] is False
     assert len(lua.globals().writes) == 8
+    # Native classes and their defaults are looked up once and kept (each lookup walks the object table, 25-50 ms).
+    distinct = sum(1 for _ in lua.globals().script_paths)
+    assert lua.globals().script_lookups == distinct, (lua.globals().script_lookups, distinct)
     lua.execute('progress=12000; visited=false; cleared=false')
     tick()
     assert json.loads(lua.globals().receipt)['enabled'] is True

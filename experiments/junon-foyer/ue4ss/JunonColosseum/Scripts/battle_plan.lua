@@ -140,6 +140,7 @@ end
 -- level request (crash bisect, 2026-11-10).
 local function dev_off()
     local ok,paths=pcall(require,'paths')
+    if ok and type(paths)=='table' and paths.flag then return paths.flag('junon-noplan.on') end -- every few seconds
     local path=ok and paths.telemetry and paths.telemetry('junon-noplan.on')
     local f=path and io.open(path,'rb')
     if f then f:close();return true end

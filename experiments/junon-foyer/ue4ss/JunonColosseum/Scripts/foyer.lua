@@ -22,6 +22,7 @@ local function valid(o) return o~=nil and o:IsValid() end
 -- Opt-in diagnostics: a flag file in the dev.txt telemetry folder. The captures
 -- walk thousands of objects (a multi-second hitch), so they never run by default.
 local function diagnostics(name)
+    if paths.flag then return paths.flag(name) end -- looked for at most every few seconds
     local f=paths.open(name,'rb')
     if f then f:close();return true end
     return false
@@ -356,9 +357,11 @@ local function capture_battle_plan(out)
 end
 local function write(state,err)
     if not ROOT then return end
+    local text=('{"state":'..q(state)..',"timestamp_utc":'..q(os.date('!%Y-%m-%dT%H:%M:%SZ'))..',"error":'..q(err or '')..',"battle_plan_state":'..q(battle_plan_state)..',"battle_plan_package":'..q(battle_plan.package())..',"mesh_cached":'..tostring(valid(mesh))..',"mesh_request":'..q(mesh_request)..',"point_source":'..q(point_source)..(point_at and (',"point_x":'..point_at.X..',"point_y":'..point_at.Y..',"point_z":'..point_at.Z) or '')..',"mesh":'..q(valid(mesh) and mesh:GetFullName() or '')..',"display_spawned":'..tostring(valid(display))..',"point_spawned":'..tostring(valid(point))..',"display":'..q(valid(display) and display:GetFullName() or '')..',"point":'..q(valid(point) and point:GetFullName() or '')..',"board_id":'..q(board_id)..',"lever_removed":'..tostring(lever_removed)..',"lever_matched":'..lever_matched..',"lever_destroyed":'..lever_destroyed..',"invitation_count":'..tostring(item_count)..',"spawn_fit":'..q(fit_state)..'}')
+    if paths.unchanged and paths.unchanged(ROOT,text) then return end -- every second: write changes only
     local f=io.open(ROOT..'.tmp','wb')
     if not f then return end
-    f:write('{"state":'..q(state)..',"timestamp_utc":'..q(os.date('!%Y-%m-%dT%H:%M:%SZ'))..',"error":'..q(err or '')..',"battle_plan_state":'..q(battle_plan_state)..',"battle_plan_package":'..q(battle_plan.package())..',"mesh_cached":'..tostring(valid(mesh))..',"mesh_request":'..q(mesh_request)..',"point_source":'..q(point_source)..(point_at and (',"point_x":'..point_at.X..',"point_y":'..point_at.Y..',"point_z":'..point_at.Z) or '')..',"mesh":'..q(valid(mesh) and mesh:GetFullName() or '')..',"display_spawned":'..tostring(valid(display))..',"point_spawned":'..tostring(valid(point))..',"display":'..q(valid(display) and display:GetFullName() or '')..',"point":'..q(valid(point) and point:GetFullName() or '')..',"board_id":'..q(board_id)..',"lever_removed":'..tostring(lever_removed)..',"lever_matched":'..lever_matched..',"lever_destroyed":'..lever_destroyed..',"invitation_count":'..tostring(item_count)..',"spawn_fit":'..q(fit_state)..'}')
+    f:write(text)
     f:close();os.remove(ROOT);os.rename(ROOT..'.tmp',ROOT)
 end
 local function collect()
@@ -523,9 +526,7 @@ local next_positions=0
 local function log_positions()
     if os.time()<next_positions then return end
     next_positions=os.time()+2
-    local flag=paths.open('junon-positions.on','rb')
-    if not flag then return end
-    flag:close()
+    if not diagnostics('junon-positions.on') then return end
     local f=paths.open('junon-positions.tsv','ab')
     if not f then return end
     for _,actor in ipairs(FindAllOf('EndCharacterBase') or {}) do

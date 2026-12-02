@@ -1,6 +1,8 @@
 -- Development tools, each switched on by a one-shot flag file in
--- the telemetry folder named by dev.txt and writing its own .tsv there. They cost one
--- file check per second when off. None runs in a normal session.
+-- the telemetry folder named by dev.txt and writing its own .tsv there. They look
+-- for their files every TICK_SECONDS (2026-11-19: ten file checks every second on
+-- the game thread were part of the stutter we measured on development installs).
+-- None runs in a normal session.
 local M = {}
 local T = require('paths').dev  -- nil outside development installs: every tool is off
 local ARENA = {X=-123780, Y=28675}
@@ -324,14 +326,19 @@ end
 -- whitespace-separated, for rounds 1, 2, ...; an empty file means the build's
 -- own test rounds (buffwheel_data.lua combined_test). Read at every draw and,
 -- between courses, once a second (a change draws again).
+-- Read at most every TICK_SECONDS (between courses it is asked once a second).
+local forced_at, forced_answer = nil, nil
 function M.forced_rounds()
     if not T then return nil end
+    if forced_at and os.time() - forced_at < M.TICK_SECONDS then return forced_answer end
+    forced_at, forced_answer = os.time(), nil
     local f = io.open(T..'junon-combined.on', 'rb')
     if not f then return nil end
     local ids = {}
     for id in (f:read('a') or ''):gmatch('%S+') do ids[#ids+1] = id end
     f:close()
-    return #ids > 0 and ids or true
+    forced_answer = #ids > 0 and ids or true
+    return forced_answer
 end
 function M.autoboon(count)
     if not T then return nil end
@@ -377,8 +384,11 @@ local function unlock()
     local o = io.open(T..'junon-unlock.tsv', 'wb')
     if o then o:write('unlocked\t'..set..'\tthrough\t'..n..'\n'); o:close() end
 end
+M.TICK_SECONDS = 3
+local next_tick = 0
 function M.tick()
-    if not T then return end
+    if not T or os.time() < next_tick then return end
+    next_tick = os.time() + M.TICK_SECONDS
     pcall(unlock)
     for _, tool in ipairs({text_dump, widget_dump, enemy_dump, spec_test, hp_test, party_test, asset_find, load_test, eval}) do pcall(tool) end
 end
