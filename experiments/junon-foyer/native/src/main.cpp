@@ -36,6 +36,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <atomic>
+#include <mutex>
 #include <cwchar>
 
 // Exact callback declaration used by the installed telemetry exporter for
@@ -340,6 +341,113 @@ namespace
         // The call (E8 rel32) at va goes to target.
         bool CallsTo(uintptr_t va,uintptr_t target) { return RipTargets(va,"E8",5,target); }
     }
+    // ---- File work off the game thread (2026-11-19) ----
+    // Measured on the owner's PC with the game and OBS running: writing and
+    // renaming a one-line file took 2.5 ms typically, but one in ten took over
+    // 16 ms, one in a hundred over 47 ms and the worst about 100 ms; even a stat
+    // reached 69 ms. The helper used to rewrite junon-loader.txt five times a
+    // second and stat its two request files five times a second, all at game-
+    // thread safe points, everywhere in the game. Now one background thread does
+    // that file work: the game thread only hands it the loader's state and reads
+    // the request files' last-write times from atomics. Reading a request when it
+    // changes, and the acknowledgements, stay on the game thread (rare).
+    namespace Files
+    {
+        constexpr int PeriodMs=100;          // how often the thread looks
+        constexpr ULONGLONG Heartbeat=1000;  // an unchanged loader line is rewritten this often (the Lua treats 5 s as stale)
+        // Last-write times as file_time_type ticks; 0 while missing or not looked at yet.
+        std::atomic<long long> roundsTicks{0}, infusionsTicks{0};
+        std::atomic<bool> probeOn{false};    // junon-probe.on (development installs only)
+        // The loader line without its time, and the time the game thread sampled it.
+        std::mutex loaderLock;
+        std::string loaderBody;
+        long long loaderAt=0;
+        uint64_t loaderSeq=0;                // one per sample
+        void SetLoaderLine(std::string body,long long at)
+        {
+            std::lock_guard<std::mutex> lock(loaderLock);
+            loaderBody=std::move(body); loaderAt=at; loaderSeq++;
+        }
+        // A request file's last-write time, if the thread has seen the file.
+        bool Stamp(const std::atomic<long long>& ticks,std::filesystem::file_time_type& out)
+        {
+            const long long t=ticks.load(std::memory_order_acquire);
+            if(!t) return false;
+            out=std::filesystem::file_time_type(std::filesystem::file_time_type::duration(t));
+            return true;
+        }
+        long long Ticks(const std::string& path)
+        {
+            std::error_code ec;
+            const auto t=std::filesystem::last_write_time(path,ec);
+            return ec?0:static_cast<long long>(t.time_since_epoch().count());
+        }
+        // Written to a temporary file and renamed over the old one, so a reader never sees half a line or no file.
+        // The old file is not deleted first: the Lua (battle_plan.loader_idle) could open it in that gap, find
+        // nothing and fall back to the level sweep that crashed the game twice (2026-11-14). MSVC's
+        // std::filesystem::rename is MoveFileExW with MOVEFILE_REPLACE_EXISTING, so it replaces the file in one step.
+        // False if the line was not published (the Lua holding the file open makes the rename fail): the caller
+        // tries again on its next pass.
+        bool WriteLoader(const std::string& line)
+        {
+            const std::string path=Shared("junon-loader.txt"), temp=path+".tmp";
+            {
+                std::ofstream out(temp,std::ios::trunc);
+                if(!out) return false;
+                out<<line;
+                out.close();
+                if(!out) return false;
+            }
+            std::error_code ec;
+            std::filesystem::rename(temp,path,ec);
+            return !ec;
+        }
+        // On the heap, never a global std::thread: if the game ends with exit()
+        // and UE4SS has not uninstalled the mod, Windows ends this thread, and a
+        // global std::thread still joinable would call std::terminate() in the
+        // DLL's static destructors (the exporter's abort, 2026-11-28). Stop()
+        // runs only from the mod's destructor (UE4SS's uninstall_mod).
+        std::atomic<bool> running{false};
+        std::thread* worker=nullptr;
+        void Loop()
+        {
+            std::string written; uint64_t writtenSeq=0; ULONGLONG wroteAt=0, probeAt=0;
+            while(running.load(std::memory_order_acquire)){
+                std::this_thread::sleep_for(std::chrono::milliseconds(PeriodMs));
+                if(!running.load(std::memory_order_acquire)) break;
+                try {
+                    roundsTicks.store(Ticks(Shared("junon-rounds.req")),std::memory_order_release);
+                    infusionsTicks.store(Ticks(Shared("junon-infusions.req")),std::memory_order_release);
+                    const ULONGLONG now=GetTickCount64();
+                    if(now-probeAt>=1000){ probeAt=now; probeOn.store(DevFlag("junon-probe.on"),std::memory_order_relaxed); }
+                    std::string body; long long at=0; uint64_t seq=0;
+                    { std::lock_guard<std::mutex> lock(loaderLock); body=loaderBody; at=loaderAt; seq=loaderSeq; }
+                    // Only a new sample is written: if the game thread stops sampling, the
+                    // file's time ages and the Lua sees it go stale, as before.
+                    if(body.empty() || seq==writtenSeq) continue;
+                    if(body==written && now-wroteAt<Heartbeat) continue;
+                    // Recorded as written only once it is: a failed write is tried again on the next pass.
+                    if(!WriteLoader(body+" at="+std::to_string(at)+"\n")) continue;
+                    written=body; writtenSeq=seq; wroteAt=now;
+                } catch(...) {}
+            }
+        }
+        void Start()
+        {
+            if(worker) return;
+            running.store(true,std::memory_order_release);
+            try { worker=new std::thread(Loop); } catch(...) { running.store(false,std::memory_order_release); worker=nullptr; }
+        }
+        // The thread sees the flag within one PeriodMs sleep; returns once it has ended.
+        void Stop()
+        {
+            running.store(false,std::memory_order_release);
+            if(!worker) return;
+            if(worker->joinable()) worker->join();
+            delete worker;
+            worker=nullptr;
+        }
+    }
     // Is the engine's package loader busy? Static analysis 2026-11-11: the
     // zen loader FAsyncLoadingThread2 (constructor 0x144671e28, which also
     // allocates the TLS slot OnGameThread reads) is created by 0x14467796c,
@@ -447,10 +555,11 @@ namespace
         // shorter wait (2026-11-14, UE4SS access violation), and the guessing is
         // what kept the colosseum board unusable for 20-30 s after a save load.
         // So the answer is published beside the mod's own files, where a release
-        // install has it too, every 200 ms. `verified` matters: on a build whose
-        // loader check did not resolve, Busy() always answers false, which must
-        // not be read as "idle". Written to a temporary file and renamed, so a
-        // reader never sees half a line.
+        // install has it too, sampled every 200 ms. `verified` matters: on a build
+        // whose loader check did not resolve, Busy() always answers false, which
+        // must not be read as "idle". The game thread only samples; Files' thread
+        // writes the file when the line changes, and at least once a second while
+        // samples keep coming (2026-11-19: file writes here caused frame hitches).
         ULONGLONG publishedAt=0;
         void Publish(ULONGLONG now,bool busy)
         {
@@ -458,18 +567,10 @@ namespace
             publishedAt=now;
             int32_t queued=0,inFlight=0; uint8_t suspended=0;
             const bool counters=Counters(queued,inFlight,suspended);
-            const std::string path=Shared("junon-loader.txt"), temp=path+".tmp";
-            {
-                std::ofstream out(temp,std::ios::trunc);
-                if(!out) return;
-                out<<"verified="<<(state==1?1:0)<<" busy="<<(busy?1:0)
-                   <<" queued="<<(counters?queued:-1)<<" inflight="<<(counters?inFlight:-1)
-                   <<" suspended="<<(counters?int(suspended):-1)
-                   <<" at="<<static_cast<long long>(std::time(nullptr))<<"\n";
-            }
-            std::error_code ec;
-            std::filesystem::remove(path,ec);
-            std::filesystem::rename(temp,path,ec);
+            std::string body="verified="+std::to_string(state==1?1:0)+" busy="+std::to_string(busy?1:0)
+                +" queued="+std::to_string(counters?queued:-1)+" inflight="+std::to_string(counters?inFlight:-1)
+                +" suspended="+std::to_string(counters?int(suspended):-1);
+            Files::SetLoaderLine(std::move(body),static_cast<long long>(std::time(nullptr)));
         }
     }
     // Each request names one level: Junon town's battle navigation (it
@@ -882,7 +983,7 @@ namespace
     // Opt-in diagnostic: while junon-probe.on exists in the dev.txt telemetry
     // folder, count every ProcessEvent function and append each 5 s window's
     // counts to junon-probe.tsv. It reads names only and calls nothing. The
-    // flag file is looked for once every 4096 calls; off, it costs a counter.
+    // flag file is looked for by Files' thread once a second; off, it costs a counter.
     void Probe(RC::Unreal::UFunction* function)
     {
         using namespace RC::Unreal;
@@ -890,7 +991,7 @@ namespace
         static bool on=false;
         static std::unordered_map<UFunction*,uint32_t> window;
         static auto last=std::chrono::steady_clock::now();
-        if((++calls&4095)==0) on=DevFlag("junon-probe.on");
+        if((++calls&4095)==0) on=Files::probeOn.load(std::memory_order_relaxed);   // the flag file is looked at by Files' thread
         if(!on){ if(!window.empty()) window.clear(); return; }
         ++window[function];
         const auto now=std::chrono::steady_clock::now();
@@ -1648,9 +1749,8 @@ namespace
         // Game thread, at a safe point, once a second (FrameWork).
         void Tick()
         {
-            std::error_code ec;
-            const auto stamp=std::filesystem::last_write_time(RequestPath(),ec);
-            if(!ec && stamp!=applied){ applied=stamp; Apply(); }
+            std::filesystem::file_time_type stamp{};   // looked at by Files' thread
+            if(Files::Stamp(Files::roundsTicks,stamp) && stamp!=applied){ applied=stamp; Apply(); }
         }
         // Called by ArenaReady with the active round's registry key, about four
         // times a second while a round of ours is armed. A key seen again after a
@@ -2349,9 +2449,8 @@ namespace
         {
             const auto now=std::chrono::steady_clock::now();
             if(state==0) Init();
-            std::error_code ec;
-            const auto t=std::filesystem::last_write_time(RequestPath(),ec);
-            const bool fresh=!ec && t!=stamp;
+            std::filesystem::file_time_type t{};       // looked at by Files' thread
+            const bool fresh=Files::Stamp(Files::infusionsTicks,t) && t!=stamp;
             if(fresh){ stamp=t; if(state==1) ReadRequest(); else { run="none"; dirty=true; } }
             if(fresh && state!=1){
                 // Echo the run even when disabled, so the Lua knows not to offer.
@@ -3074,9 +3173,13 @@ namespace
             ModDescription = STR("Names the custom deferred noticeboard before native registration; gives the party accessory infusions");
             ModAuthors = STR("CaitGPT");
         }
+        // UE4SS's uninstall_mod: end Files' thread before the DLL can go. A
+        // process exit never gets here (the thread is simply ended by Windows).
+        ~JunonColosseumNative() override { Files::Stop(); }
         void on_unreal_init() override
         {
             auto* tick = RC::Unreal::UObjectGlobals::StaticFindObject<RC::Unreal::UFunction*>(nullptr,nullptr,STR("/Script/Engine.Actor:SetActorTickEnabled"));
+            Files::Start();
             ColosseumScan::Start();
             Watch::Start();
             Trace::Start();

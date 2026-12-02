@@ -1,3 +1,26 @@
+-- Native classes, their defaults and functions (/Script/...) live as long as the game, so each is looked up once and
+-- kept for this mod's Lua state. A StaticFindObject walks the object table in UE4SS 3.0.1 (25-50 ms), and the
+-- once-a-second tick made four or five: 23 ms/s of game-thread stalls in fights (perf A/B, 2026-12-01). Other paths
+-- (actors, levels, widgets) are looked up as before: those die.
+do
+    local find = StaticFindObject
+    local kept = {}
+    if type(find) == 'function' then
+        StaticFindObject = function(path, ...)
+            if type(path) ~= 'string' or path:sub(1, 8) ~= '/Script/' then return find(path, ...) end
+            local object = kept[path]
+            if object ~= nil then
+                local ok, alive = pcall(function() return object:IsValid() end)
+                if ok and alive then return object end
+                kept[path] = nil
+            end
+            object = find(path, ...)
+            local ok, alive = pcall(function() return object ~= nil and object:IsValid() end)
+            if ok and alive then kept[path] = object end
+            return object
+        end
+    end
+end
 local paths = require('paths')
 local helpers = require('UEHelpers')
 local gate = require('gate')
@@ -31,9 +54,11 @@ local function emit(state)
     end
     table.sort(parts)
     if not ROOT then return end
+    local text='{'..table.concat(parts,',')..'}'
+    if paths.unchanged and paths.unchanged(ROOT,text) then return end -- every second: write changes only
     local f=io.open(ROOT..'.tmp','wb')
     if not f then return end
-    f:write('{'..table.concat(parts,',')..'}'); f:close()
+    f:write(text); f:close()
     os.remove(ROOT); os.rename(ROOT..'.tmp',ROOT)
 end
 local wheel_error=nil

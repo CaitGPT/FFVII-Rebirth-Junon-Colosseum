@@ -28,6 +28,8 @@ local BACKDROP = 'U_Com_JunonArena_Bg1'
 local JUNON = {X = -123780, Y = 28675}                -- the arena; the foyer board is beside it
 local RADIUS = 15000
 local menus = {}                                      -- full name -> {widget, targets}
+local have_menus = false                              -- menus has an entry
+local any_open = false                                -- a colosseum menu is showing in Junon (read by the 50 ms loop)
 local classes = nil
 local function valid(o) return o ~= nil and o:IsValid() end
 local function log(line)
@@ -61,37 +63,43 @@ local function in_junon()
     return last_junon
 end
 -- Walk once and remember what to change.
-local function collect(root)
-    local t = {title_panel = {}, title_text = {}, hide = {}, sets = {}, tint = {}, bills = {}, named = {}}
-    local function walk(w, depth)
-        if depth > 30 or not valid(w) then return end
-        local name = w:GetFName():ToString()
-        if name == 'Pnl_TitleColiseum' then t.title_panel[#t.title_panel+1] = w end
-        if name == 'Txt_TitleColiseum' and is(w, 'text') then t.title_text[#t.title_text+1] = w end
-        if name == 'LogoSet' or name:find('^Pnl_GS_Deco') then t.hide[#t.hide+1] = w end
-        if is(w, 'set') and name:find('^ListBgSet') then t.sets[#t.sets+1] = w end
-        if is(w, 'image') then
-            local c = w.ColorAndOpacity
-            if c.R > 0.9 and c.G > 0.4 and c.G < 0.6 and c.B < 0.1 then t.tint[#t.tint+1] = w end -- Gold Saucer orange
-        end
-        if is(w, 'bill') and name == 'Billboard_Bg' then t.bills[#t.bills+1] = w end
-        if is(w, 'image') or is(w, 'text') or is(w, 'set') or is(w, 'panel') then
-            t.named[name] = t.named[name] or {}
-            table.insert(t.named[name], w)
-        end
-        if is(w, 'user') then
-            local tree = w.WidgetTree
-            if valid(tree) then walk(tree.RootWidget, depth + 1) end
-        end
-        if is(w, 'panel') then
-            for i = 0, w:GetChildrenCount() - 1 do walk(w:GetChildAt(i), depth + 1) end
-        end
+local function new_targets()
+    return {title_panel = {}, title_text = {}, hide = {}, sets = {}, tint = {}, bills = {}, named = {}}
+end
+local function walk(t, w, depth)
+    if depth > 30 or not valid(w) then return end
+    local name = w:GetFName():ToString()
+    if name == 'Pnl_TitleColiseum' then t.title_panel[#t.title_panel+1] = w end
+    if name == 'Txt_TitleColiseum' and is(w, 'text') then t.title_text[#t.title_text+1] = w end
+    if name == 'LogoSet' or name:find('^Pnl_GS_Deco') then t.hide[#t.hide+1] = w end
+    if is(w, 'set') and name:find('^ListBgSet') then t.sets[#t.sets+1] = w end
+    if is(w, 'image') then
+        local c = w.ColorAndOpacity
+        if c.R > 0.9 and c.G > 0.4 and c.G < 0.6 and c.B < 0.1 then t.tint[#t.tint+1] = w end -- Gold Saucer orange
     end
-    walk(root, 0)
+    if is(w, 'bill') and name == 'Billboard_Bg' then t.bills[#t.bills+1] = w end
+    if is(w, 'image') or is(w, 'text') or is(w, 'set') or is(w, 'panel') then
+        t.named[name] = t.named[name] or {}
+        table.insert(t.named[name], w)
+    end
+    if is(w, 'user') then
+        local tree = w.WidgetTree
+        if valid(tree) then walk(t, tree.RootWidget, depth + 1) end
+    end
+    if is(w, 'panel') then
+        for i = 0, w:GetChildrenCount() - 1 do walk(t, w:GetChildAt(i), depth + 1) end
+    end
+end
+local function collect(root)
+    local t = new_targets()
+    walk(t, root, 0)
     -- The course rows live in a virtual scroll box, outside this tree: find them
     -- by class (one object scan per menu opening) so they can be styled too.
+    -- Rows the list builds later (during the intro animation, live 2026-12-01: 4-10
+    -- of them kept the light Gold Saucer look) are styled as the list sets each one
+    -- up (style_row, from OnCourseMenuSetupItem).
     for _, item in ipairs(FindAllOf('VR_ListItem_C') or {}) do
-        if valid(item) then walk(item, 1) end -- rows still hidden by the intro animation too
+        if valid(item) then walk(t, item, 1) end -- rows still hidden by the intro animation too
     end
     return t
 end
@@ -267,6 +275,7 @@ local function adopt(menu)
     if not ok then log('collect_failed\t'..tostring(targets)); return false end
     if #targets.title_text + #targets.bills + #targets.hide == 0 then return false end -- not built yet
     menus[key] = {widget = menu, targets = targets}
+    have_menus = true
     for _, b in ipairs(targets.bills) do
         local ok2, path = pcall(function() return b.ImagePath.AssetPathName:ToString() end)
         log('backdrop\t'..tostring(ok2 and path))
@@ -281,6 +290,7 @@ end
 -- /Game/Menu/Billboard/Common.
 local function backdrop_test()
     local path = paths.telemetry('junon-backdrop.on')
+    if not path or (paths.flag and not paths.flag('junon-backdrop.on')) then return end -- every few seconds
     local f = io.open(path, 'rb')
     if not f then return end
     local name = (f:read('a') or ''):gsub('%s', '')
@@ -326,6 +336,7 @@ local function show(entry, light)
     end
     if not entry.open then
         entry.open = true
+        any_open = true
         entry.again_count = 0
         refresh(entry)
         read_style()
@@ -351,6 +362,9 @@ local function show_all(light)
         elseif last_junon and entry.widget:IsVisible() then show(entry, light)
         else entry.open = false end
     end
+    have_menus = next(menus) ~= nil
+    any_open = false
+    for _, entry in pairs(menus) do if entry.open then any_open = true end end
 end
 -- From hooks on the menus' own functions: brand in the same frame as the game
 -- sets the menu up, so its Gold Saucer look never reaches the screen.
@@ -384,6 +398,33 @@ local function on_menu(obj, light)
     local entry = menus[obj:GetFullName()]
     if not entry and adopt(obj) then entry = menus[obj:GetFullName()] end
     if entry then show(entry, light); pcall(note_course, entry) end
+end
+-- One course row, as the list sets it up (OnCourseMenuSetupItem hands it over): style
+-- it now, whenever the list builds it, and keep its widgets so the row-change re-checks
+-- cover it too. Before 2026-12-02 rows were only collected when the menu opened and 1 s
+-- and 3 s later, and the ones the list built in between kept the Gold Saucer look.
+local function style_row(menu, item)
+    if not last_junon or not valid(menu) or not valid(item) then return end
+    local entry = menus[menu:GetFullName()]
+    if not entry then return end -- on_menu, just before, adopts the menu once it is built
+    if not style then read_style() end
+    local started = os.clock()
+    local rt = new_targets()
+    walk(rt, item, 1)
+    brand({targets = rt})
+    apply_style(rt)
+    local t = entry.targets
+    t.rows_merged = t.rows_merged or {}
+    local key = item:GetFullName()
+    if not t.rows_merged[key] then
+        t.rows_merged[key] = true
+        for name, list in pairs(rt.named) do
+            t.named[name] = t.named[name] or {}
+            for _, w in ipairs(list) do table.insert(t.named[name], w) end
+        end
+    end
+    local ms = (os.clock() - started) * 1000
+    if ms > 8 then log(string.format('slow_row\t%.1f ms', ms)) end
 end
 -- Once a second from the gate loop: refresh the Junon answer, dev switches.
 function M.tick()
@@ -423,25 +464,38 @@ function M.register()
                             ['/Script/EndGame.EndColosseumMenu:OnCourseMenuSelectedIndexChanged'] = true,
                             ['/Script/EndGame.EndUserWidget:AddToViewportEx'] = false,
                             ['/Script/EndGame.EndUserWidget:PlayAnimationEx'] = true}) do
-        local ok, err = pcall(RegisterHook, fn, function() end, function(self)
+        local row = fn:find(':OnCourseMenuSetupItem$') ~= nil
+        local ok, err = pcall(RegisterHook, fn, function() end, function(self, item)
             pcall(on_menu, self:get(), light)
+            if row and item then pcall(function() style_row(self:get(), item:get()) end) end
         end)
         if not ok then log('hook_failed\t'..fn..'\t'..tostring(err)) end
     end
-    -- Backup loop: notices a menu opening (or its 1 s and 3 s passes) within
-    -- 50 ms; on an open menu it re-checks the animated rules every fourth pass.
-    local loops = 0
+    -- Backup loop, only while a colosseum menu is showing in Junon: re-checks the
+    -- animated rules every 200 ms and runs the 1 s and 3 s passes after an opening.
+    -- It queues game-thread work only when a pass is due, and never a second call
+    -- while one is still waiting (a load can hold the queue for seconds).
+    -- Openings are caught by the hooks above (the menu's set-up, show and
+    -- animation calls) and the one-second tick; the tick also notices a closed menu.
+    -- Before 2026-12-02 the loop queued a call every 50 ms everywhere (1.2.2: 20 a
+    -- second, about 20 of the rig's 32 a second in crash-triage's Lifeclinger fight),
+    -- then (perf/branding-loop-idle) everywhere in Junon once a menu was known.
+    local loops, waiting = 0, false
     LoopAsync(50, function()
+        if not (last_junon and any_open) or waiting then return false end
         loops = loops + 1
-        local recheck = loops % 4 == 0
-        ExecuteInGameThread(function()
-            local due = recheck
-            if not due then
-                for _, entry in pairs(menus) do
-                    if not entry.open or (entry.again and os.time() >= entry.again) then due = true; break end
-                end
+        local due = loops % 4 == 0
+        if not due then
+            local t = os.time()
+            for _, entry in pairs(menus) do
+                if entry.again and t >= entry.again then due = true; break end
             end
-            if due then pcall(show_all, true) end
+        end
+        if not due then return false end
+        waiting = true
+        ExecuteInGameThread(function()
+            waiting = false
+            pcall(show_all, true)
         end)
         return false
     end)
