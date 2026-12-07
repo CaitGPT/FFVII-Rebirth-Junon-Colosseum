@@ -90,17 +90,49 @@ local function walk(t, w, depth)
         for i = 0, w:GetChildrenCount() - 1 do walk(t, w:GetChildAt(i), depth + 1) end
     end
 end
-local function collect(root)
+local LISTS = {'title_panel', 'title_text', 'hide', 'sets', 'tint', 'bills'}
+local function merge(dst, src)
+    for _, k in ipairs(LISTS) do
+        for _, w in ipairs(src[k]) do table.insert(dst[k], w) end
+    end
+    for name, list in pairs(src.named) do
+        dst.named[name] = dst.named[name] or {}
+        for _, w in ipairs(list) do table.insert(dst.named[name], w) end
+    end
+end
+-- The course rows live in a virtual scroll box, outside the menu's tree: find
+-- them by class so they can be styled too. Rows the list builds later (during
+-- the intro animation, live 2026-12-01: 4-10 of them kept the light Gold Saucer
+-- look) are styled as the list sets each one up (style_row, from
+-- OnCourseMenuSetupItem), which also adds them to these rows.
+-- One search per opening (show). Up to 1.2.4 every collect searched: each adopt
+-- attempt (up to 60 in 3 s while a new menu builds) and the passes 1 s and 3 s
+-- after an opening, which now reuse the rows found here.
+M.row_searches = 0
+local function find_rows()
+    local rows = new_targets()
+    rows.seen = {}
+    local started = os.clock()
+    -- whole-game-search ok: once per colosseum menu opening in Junon (show, entry.open false to true); adopt and the 1 s / 3 s passes reuse these rows
+    local items = FindAllOf('VR_ListItem_C') or {}
+    for _, item in ipairs(items) do
+        if valid(item) then -- rows still hidden by the intro animation too
+            walk(rows, item, 1)
+            local ok, key = pcall(function() return item:GetFullName() end)
+            if ok and key then rows.seen[key] = true end
+        end
+    end
+    M.row_searches = M.row_searches + 1
+    print(string.format('[JunonColosseum] menu row search: %d rows, %.0f ms\n', #items, (os.clock() - started) * 1000))
+    return rows
+end
+-- rows: the course rows' targets (find_rows); none yet if nil.
+local function collect(root, rows)
     local t = new_targets()
     walk(t, root, 0)
-    -- The course rows live in a virtual scroll box, outside this tree: find them
-    -- by class (one object scan per menu opening) so they can be styled too.
-    -- Rows the list builds later (during the intro animation, live 2026-12-01: 4-10
-    -- of them kept the light Gold Saucer look) are styled as the list sets each one
-    -- up (style_row, from OnCourseMenuSetupItem).
-    for _, item in ipairs(FindAllOf('VR_ListItem_C') or {}) do
-        if valid(item) then walk(t, item, 1) end -- rows still hidden by the intro animation too
-    end
+    t.rows = rows or new_targets()
+    t.rows.seen = t.rows.seen or {}
+    merge(t, t.rows)
     return t
 end
 local function brand(entry)
@@ -313,9 +345,17 @@ end
 -- the one-second tick, so this costs a few calls per run, no object scans.
 -- Live 2026-11-10: a menu adopted as it was created was still half-built (two of
 -- five decorations, no frames), so the widgets are walked again each time a menu
--- opens, and once more a second later.
-local function refresh(entry)
-    local ok, targets = pcall(collect, entry.widget)
+-- opens, and once more a second later. search: look for the course rows again
+-- (the opening); otherwise keep the rows found then and those set up since.
+local function refresh(entry, search)
+    local rows = nil
+    if search then
+        local ok, found = pcall(find_rows)
+        rows = ok and found or nil
+    else
+        rows = entry.targets and entry.targets.rows
+    end
+    local ok, targets = pcall(collect, entry.widget, rows)
     if ok and targets then entry.targets = targets end
 end
 -- light: a row change or the backup loop, on a menu already branded this opening:
@@ -338,7 +378,7 @@ local function show(entry, light)
         entry.open = true
         any_open = true
         entry.again_count = 0
-        refresh(entry)
+        refresh(entry, true)
         read_style()
         entry.targets.fonts_done = false
         entry.again = os.time() + 1
@@ -414,10 +454,12 @@ local function style_row(menu, item)
     brand({targets = rt})
     apply_style(rt)
     local t = entry.targets
-    t.rows_merged = t.rows_merged or {}
+    t.rows = t.rows or new_targets()
+    t.rows.seen = t.rows.seen or {}
     local key = item:GetFullName()
-    if not t.rows_merged[key] then
-        t.rows_merged[key] = true
+    if not t.rows.seen[key] then
+        t.rows.seen[key] = true
+        merge(t.rows, rt) -- kept for the 1 s and 3 s passes, which no longer search
         for name, list in pairs(rt.named) do
             t.named[name] = t.named[name] or {}
             for _, w in ipairs(list) do table.insert(t.named[name], w) end

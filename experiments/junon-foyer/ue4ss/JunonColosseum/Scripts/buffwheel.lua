@@ -176,9 +176,13 @@ local function to_foes(api, actors, buffs) return apply(api, actors, buffs, 'ene
 -- usable, but GetEnemyMemberCount(None) counts the enemies and GetPartyLeader
 -- works. So count every second and list the arena's characters (one object
 -- scan, ~100 ms) only when needed.
+-- whole-game-search ok: in a course battle only, when the enemy count rises (a round's start, new enemies) or a buff is picked; a plain tick only counts
 local function characters()
     local party, foes = {}, {}
-    for _, actor in ipairs(FindAllOf('EndCharacterBase') or {}) do
+    local started = os.clock()
+    local all = FindAllOf('EndCharacterBase') or {}
+    print(string.format('[JunonColosseum] character search: %d, %.0f ms\n', #all, (os.clock() - started) * 1000))
+    for _, actor in ipairs(all) do
         if in_arena(actor) then
             if actor:GetFName():ToString():find('^PC%d') then party[#party+1] = actor else foes[#foes+1] = actor end
         end

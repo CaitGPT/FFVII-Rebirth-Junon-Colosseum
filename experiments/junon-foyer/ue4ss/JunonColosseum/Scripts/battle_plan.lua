@@ -38,10 +38,52 @@ local function key(o)
     if ok and address then return address end
     return o
 end
-local function stream_of(level)
-    for _,candidate in ipairs(FindAllOf('LevelStreamingDynamic') or {}) do
-        if valid(candidate) and not stale[key(candidate)] and candidate:GetWorldAssetPackageFName():ToString()==level.name then return candidate end
+-- The world's own streaming levels (UWorld.StreamingLevels, a reflected array;
+-- Boss Rematch reads it too). Up to 1.2.4 every lookup here was a FindAllOf,
+-- which walks every object in the game (100-155 ms of game thread each), about
+-- eight times in the first seconds in the foyer and again every 3 s while a
+-- load settled. The array holds only this world's levels, ours included: the
+-- engine adds each LoadLevelInstance stream to it. dynamic_only keeps the old
+-- class filter (LevelStreamingDynamic and its subclasses).
+local dynamic_class=nil
+M.lookups,M.lookup_ms,M.lookup_source=0,0,nil
+local function world_streams(world,dynamic_only)
+    local started=os.clock()
+    local out,source={},'world'
+    local ok=valid(world) and pcall(function()
+        world.StreamingLevels:ForEach(function(_,e)
+            local s=e:get()
+            if valid(s) then out[#out+1]=s end
+        end)
+    end)
+    if not ok then
+        source='search'
+        -- whole-game-search ok: fallback only if the world's array cannot be read (not seen in the game); per level request after a load, or every 3 s while a load settles
+        out=FindAllOf(dynamic_only and 'LevelStreamingDynamic' or 'LevelStreaming') or {}
+    elseif dynamic_only then
+        if not valid(dynamic_class) then dynamic_class=StaticFindObject('/Script/Engine.LevelStreamingDynamic') end
+        if valid(dynamic_class) then
+            local kept={}
+            for _,s in ipairs(out) do if s:IsA(dynamic_class) then kept[#kept+1]=s end end
+            out=kept
+        end
     end
+    M.lookups,M.lookup_source=M.lookups+1,source
+    M.lookup_ms=(os.clock()-started)*1000
+    return out
+end
+-- One line per lookup in UE4SS.log (a few after each load into the foyer): what it cost.
+local function lookup_log(what,n,ms)
+    print(string.format('[JunonColosseum] level lookup (%s, %s): %d streams, %.1f ms\n',what,M.lookup_source or '?',n,ms or M.lookup_ms))
+end
+local function stream_of(world,level)
+    local started=os.clock()
+    local list,found=world_streams(world,true),nil
+    for _,candidate in ipairs(list) do
+        if valid(candidate) and not stale[key(candidate)] and candidate:GetWorldAssetPackageFName():ToString()==level.name then found=candidate;break end
+    end
+    lookup_log('requested '..level.name:match('[^/]+$'),#list,(os.clock()-started)*1000)
+    if found then return found end
     error('Requested arena streaming object was not found: '..level.name)
 end
 -- A line in the development telemetry folder (nothing in a release).
@@ -93,11 +135,11 @@ local function request(world,level,i)
     -- An older helper defers instead: the request is made again on a later tick.
     if name:find('ModJunonDeferred_',1,true)==1 then return nil,'deferred' end
     if not accepted then error('Native helper refused '..level.name) end
-    return stream_of(level)
+    return stream_of(world,level)
 end
 -- A queued request: the stream once the helper accepted it; nil plus 'queued'
 -- while it waits; nil (ask again) if the marker is gone or the wait timed out.
-local function collect(i,level)
+local function collect(world,i,level)
     local q=queued[i]
     if not valid(q.marker) then queued[i]=nil;return nil,'gone' end
     local name=q.marker:GetFName():ToString()
@@ -115,7 +157,7 @@ local function collect(i,level)
         return nil,'deferred'
     end
     if name:find(level.ack,1,true)~=1 then error('Native helper refused '..level.name) end
-    return stream_of(level)
+    return stream_of(world,level)
 end
 local function fail(message)
     failed=true;err=tostring(message);state='load_error'
@@ -127,14 +169,17 @@ local function deactivate(stream) stream:SetShouldBeVisible(false);stream:SetSho
 -- Junon's battle navigation itself, and a second LoadLevelInstance of the same
 -- package returns nothing (the helper reported it as refused). So a level the
 -- game already has loaded is borrowed instead of requested.
-local function existing(level)
-    for _,c in ipairs(FindAllOf('LevelStreamingDynamic') or {}) do
+local function existing(world,level)
+    local started=os.clock()
+    local list,found=world_streams(world,true),nil
+    for _,c in ipairs(list) do
         if valid(c) and not stale[key(c)] and c:IsLevelLoaded()==true then
             local ok,name=pcall(function() return c:GetWorldAssetPackageFName():ToString() end)
-            if ok and name==level.name then return c end
+            if ok and name==level.name then found=c;break end
         end
     end
-    return nil
+    lookup_log('loaded already? '..level.name:match('[^/]+$'),#list,(os.clock()-started)*1000)
+    return found
 end
 -- Development only: junon-noplan.on in the dev.txt telemetry folder skips every
 -- level request (crash bisect, 2026-11-10).
@@ -197,9 +242,9 @@ local function loader_idle()
     return line:match('busy=1')==nil
 end
 local quiet_since,next_quiet_check,last_pending,settle_started=nil,0,nil,0
--- One scan: FindAllOf('LevelStreaming') includes its subclasses (live: 1456 = 1261
--- Dynamic + 195 AlwaysLoaded), and each scan costs about 155 ms of game thread.
-local STREAM_CLASSES={'LevelStreaming'}
+-- Every streaming level of the world (live 2026-11-10, FindAllOf('LevelStreaming')
+-- across the game: 1456 = 1261 Dynamic + 195 AlwaysLoaded, about 155 ms a scan;
+-- since 1.2.5 the world's own array, see world_streams).
 -- Levels that stay pending for good in Junon (live 2026-11-10); they never
 -- count as the world still loading.
 local NEVER_DONE={['/Game/Level/Game/Field/1350-JNONT/1350-JNONT_Airport_Terrain_Strip']=true}
@@ -214,7 +259,7 @@ end
 -- came back. A set that stays unchanged for STUCK seconds also counts (a level
 -- that never finishes), and MAX_SETTLE is the last resort.
 local stable_since=nil
-local function world_quiet()
+local function world_quiet(world)
     local now=os.time()
     if now-settle_started>=M.MAX_SETTLE then M.quiet_reason='max_settle';return true end
     if now<next_quiet_check then
@@ -222,15 +267,18 @@ local function world_quiet()
     end
     next_quiet_check=now+3
     local pending={}
-    for _,class in ipairs(STREAM_CLASSES) do
-        for _,s in ipairs(FindAllOf(class) or {}) do
-            if valid(s) and s:IsStreamingStatePending()==true then
-                local ok,name=pcall(function() return s:GetWorldAssetPackageFName():ToString() end)
-                name=ok and name or '?'
-                if not never_done(name) then pending[#pending+1]=name end
-            end
+    local started=os.clock()
+    local list=world_streams(world,false)
+    for _,s in ipairs(list) do
+        if valid(s) and s:IsStreamingStatePending()==true then
+            local ok,name=pcall(function() return s:GetWorldAssetPackageFName():ToString() end)
+            name=ok and name or '?'
+            if not never_done(name) then pending[#pending+1]=name end
         end
     end
+    -- The whole sweep, pending checks included; logged only when slow (every 3 s while settling).
+    local ms=(os.clock()-started)*1000
+    if ms>=8 or M.lookup_source~='world' then lookup_log('settling',#list,ms) end
     table.sort(pending)
     local signature=table.concat(pending,'|')
     M.pending=pending[1]
@@ -312,7 +360,7 @@ function M.update(pawn,wanted,battle,world)
     if streams[1]==nil then
         local idle=loader_idle()
         if idle==nil then
-            if os.time()<settle_until or (M.QUIET>0 and not world_quiet()) then
+            if os.time()<settle_until or (M.QUIET>0 and not world_quiet(world)) then
                 return false,'settling_after_load '..tostring(M.pending or '')
             end
         elseif not idle then
@@ -327,11 +375,11 @@ function M.update(pawn,wanted,battle,world)
         if streams[i]==nil then
             local ok,result,why
             if queued[i] then
-                ok,result,why=pcall(collect,i,level)
+                ok,result,why=pcall(collect,world,i,level)
                 if ok and result==nil and why=='queued' then return false,'queued_for_game_thread' end
             end
             if ok~=false and result==nil then
-                local found=existing(level)
+                local found=existing(world,level)
                 if found then
                     streams[i],active[i],borrowed[i]=found,true,true
                 else
@@ -349,7 +397,7 @@ function M.update(pawn,wanted,battle,world)
             end
             if streams[i]==nil then
                 if not ok then
-                    local found=existing(level)  -- the game may have loaded it meanwhile
+                    local found=existing(world,level)  -- the game may have loaded it meanwhile
                     if not found then return fail(result) end
                     result=found;borrowed[i]=true
                 end

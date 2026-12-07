@@ -109,3 +109,53 @@ def test_rows_are_not_styled_outside_junon():
     lua.execute('other = make_row(0); rows_at_opening = {other}; setup_item(other, 0)')
     assert not styled(lua, 'other')
     assert lua.eval('other.base.opacity') == 1
+
+
+def load_counting():
+    """As load(), with a clock and a count of whole-game searches."""
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(SETUP)
+    lua.execute('''
+        clock = 1000; os.time = function() return clock end
+        searches = 0
+        FindAllOf = function(class) searches = searches + 1; assert(class == 'VR_ListItem_C'); return rows_at_opening end
+        notify = {}
+        NotifyOnNewObject = function(path, fn) notify[#notify + 1] = fn end
+    ''')
+    branding = lua.execute((SCRIPTS / 'branding.lua').read_text(encoding='utf-8'))
+    branding.register()
+    lua.execute('local m = ...; branding = m; m.tick()', branding)
+    return lua
+
+
+def test_one_row_search_per_opening_and_none_in_the_later_passes():
+    """1.2.5: the passes 1 s and 3 s after an opening reuse the rows found at the opening
+    (up to 1.2.4 each searched every object again, 100-200 ms of game thread)."""
+    lua = load_counting()
+    lua.execute('early = make_row(0); rows_at_opening = {early}; setup_item(early, 0)')
+    assert lua.eval('searches') == 1
+    lua.execute('late = make_row(1); setup_item(late, 1)')  # built during the intro animation
+    for t in (1001, 1002, 1003, 1004, 1005):
+        lua.execute(f'clock = {t}; branding.tick()')
+    assert lua.eval('searches') == 1
+    # Both rows are still kept after the passes: an animation's reset is undone on a row change.
+    lua.execute('late.base.opacity = 1; early.base.opacity = 1; row_change()')
+    assert styled(lua, 'late') and styled(lua, 'early')
+    # Closed and opened again: one more search.
+    lua.execute('menu.IsVisible = function() return false end; clock = 1010; branding.tick()')
+    lua.execute('menu.IsVisible = function() return true end; clock = 1011; branding.tick()')
+    assert lua.eval('searches') == 2
+
+
+def test_adopting_a_menu_that_is_still_building_searches_nothing():
+    """Up to 1.2.4 each adopt attempt (every 50 ms for up to 3 s) searched for rows."""
+    lua = load_counting()
+    lua.execute('''
+        local bare = {IsValid = function() return true end, IsVisible = function() return true end,
+            IsA = function() return false end, GetFName = function() return {ToString = function() return 'Empty' end} end}
+        half = {IsValid = function() return true end, IsVisible = function() return true end,
+            IsA = menu.IsA, GetFName = menu.GetFName, GetFullName = function() return 'VR_Top_C /Engine/Transient.VR_Top_C_9' end,
+            WidgetTree = {IsValid = function() return true end, RootWidget = bare}}
+        for _, fn in ipairs(notify) do fn(half) end
+    ''')
+    assert lua.eval('searches') == 0

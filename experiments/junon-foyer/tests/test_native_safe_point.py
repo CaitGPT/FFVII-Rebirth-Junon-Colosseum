@@ -78,11 +78,14 @@ def test_every_request_is_queued_even_on_the_game_thread():
 
 
 def test_the_loader_check_is_verified_against_the_executable_first():
+    # Since 1.2.4 the loader is found by name and short patterns on any build (loader_sites.hpp,
+    # address map 2.0) instead of a per-build table; the check is still made before first use.
     loader = namespace('Loader')
     verify = body('        bool Verify()', 8)
-    assert '33 D2 33 C0 F0 0F B1 91 08 02 00 00 75 0C 33 C0 F0 0F B1 91 0C 02 00 00 74 02 B2 01 8A C2 C3' in verify
-    assert 'slot==Code::At(IsLoadingPackages)' in verify
-    assert 'vtable!=Code::At(Vtable)' in loader  # the global must hold the verified loader
+    assert 'loader_sites::Find(found,why)' in verify and 'state=ok?1:-1;' in verify
+    sites = (ROOT / 'native/src/loader_sites.hpp').read_text()
+    assert '33 D2 33 C0 F0 0F B1 91 08 02 00 00 75 0C 33 C0' in sites  # IsLoadingPackages' head
+    assert '!Verify()' in loader and 'vtable!=Vtable' in loader  # the global must hold the verified loader
     assert 'return p && CallBusy(p,busy) && busy;' in loader  # unverified: never "busy"
     assert '__except' in body('        bool CallBusy(', 8)
 
