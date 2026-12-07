@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.5: fewer searches of the whole game
+
+- Some of the mod's lookups searched every object in the game, which holds up the game's main thread for about a
+  tenth of a second each time. They now happen much less often:
+  - Arriving in the foyer: the arena's levels are found in the world's own list of levels, not by searching the
+    whole game (up to eight searches in the first seconds in the foyer, and one every 3 seconds while a load
+    settled if the helper could not read the game's loader).
+  - The colosseum menu: one search for its course rows each time it opens. The passes 1 and 3 seconds after it opens
+    searched again, and so did each attempt to set up a menu the first time the game builds it (every 50 ms, for
+    up to 3 seconds).
+  - The foyer: when the old lever or the arena's spawn points are not found straight away, they are looked for at
+    most three times per visit or load. Before, the mod kept looking for as long as you stayed.
+
 ## 1.2.4: the helper finds the game's code on any build
 
 - The native helper found the package loader, the arena and the infusion code from tables for two builds (Steam

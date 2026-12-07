@@ -134,13 +134,24 @@ local FIT_PATHS={
     EndFieldEnemyTerritoryServerBuildActor='/Game/Level/Game/Field/1300-JUNOA/BattlePlan/1300-JUNOA_BattlePlan_ModJunonColosseum_ServerBuild.1300-JUNOA_BattlePlan_ModJunonColosseum_ServerBuild:PersistentLevel.UCBattle_TerritoryCmnActor',
     EndFieldEnemyTerritoryActor='/Game/Level/Game/Field/1300-JUNOA/BattlePlan/1300-JUNOA_BattlePlan_ModJunonColosseum.1300-JUNOA_BattlePlan_ModJunonColosseum:PersistentLevel.UCBattle_TerritoryCmnActor',
 }
+-- Searches by class when a path lookup misses: at most FIT_SEARCHES per load of
+-- the arena levels (M.tick resets the count), 5 s apart. Up to 1.2.4 a path that
+-- kept missing meant a search every 5 s for as long as the player stayed.
+local FIT_SEARCHES=3
+local fit_searches=0
 local function fit_actor(class,lists)
     local actor=StaticFindObject(FIT_PATHS[class])
     if not valid(actor) then
         -- The native helper's path lookup missed the ServerBuild actor; search the
         -- class instead. Only until fitted (then fit_done stops all lookups).
         actor=nil
-        for _,value in ipairs(FindAllOf(class) or {}) do
+        if fit_searches>=FIT_SEARCHES then return 'no_'..class..'_after_'..FIT_SEARCHES..'_searches' end
+        fit_searches=fit_searches+1
+        local started=os.clock()
+        -- whole-game-search ok: only when the path lookup misses, at most FIT_SEARCHES (3) per arena load, 5 s apart, none once fitted
+        local found=FindAllOf(class) or {}
+        print(string.format('[JunonColosseum] spawn-fit search %s %d/%d: %.0f ms\n',class,fit_searches,FIT_SEARCHES,(os.clock()-started)*1000))
+        for _,value in ipairs(found) do
             if valid(value) and value:GetFullName():find('ModJunonColosseum',1,true) and value:GetFullName():find('UCBattle_TerritoryCmnActor',1,true) then actor=value;break end
         end
     end
@@ -183,6 +194,7 @@ local function fit_spawn_points()
 end
 -- Read-only scan of the arena's levels and territory actors. `out` names the
 -- telemetry file: one capture in battle, one in the foyer once it is ready.
+-- whole-game-search ok: development diagnostic, off unless junon-capture.on is in the dev.txt telemetry folder (never in a release); at most once per game session in battle and once in the field
 local function capture_battle_plan(out)
     local rows,seen,counts={},{},{}
     local can_package=valid(StaticFindObject('/Script/Engine.LevelStreaming:GetWorldAssetPackageFName'))
@@ -439,11 +451,18 @@ local function remove()
     if valid(display) then display:K2_DestroyActor() end
     point=nil;display=nil
 end
+-- Each FindAllOf walks every object (~100 ms): stop once both levers are gone,
+-- and otherwise look only every 30 s (every 5 s caused frame hitches), at most
+-- LEVER_SCANS times per foyer visit (M.tick resets the count when the player
+-- leaves). Up to 1.2.4 a lever that never turned up meant a scan every 30 s.
+local LEVER_SCANS=3
+local lever_scans=0
+-- whole-game-search ok: two searches per scan, at most LEVER_SCANS (3) scans 30 s apart per foyer visit, none once both levers are gone
 local function remove_old_lever()
-    -- Each FindAllOf walks every object (~100 ms): stop once both levers are gone,
-    -- and otherwise look only every 30 s (every 5 s caused frame hitches).
-    if lever_matched>=2 or os.time()<next_lever_scan then return end
+    if lever_matched>=2 or lever_scans>=LEVER_SCANS or os.time()<next_lever_scan then return end
     next_lever_scan=os.time()+30
+    lever_scans=lever_scans+1
+    local started=os.clock()
     local matched,destroyed=0,0
     for _,entry in ipairs({
         {'SampleLeverHWall00_C','obl1350LeverHWall_level_boss1'},
@@ -465,6 +484,7 @@ local function remove_old_lever()
     end
     lever_matched=lever_matched+matched
     lever_destroyed=lever_destroyed+destroyed
+    print(string.format('[JunonColosseum] lever scan %d/%d: %d found, %.0f ms\n',lever_scans,LEVER_SCANS,matched,(os.clock()-started)*1000))
     -- No match is unknown, not proof that the lever disappeared.
     lever_removed=lever_matched>=2 and matched==0
 end
@@ -523,6 +543,7 @@ end
 -- 2026-11-09); anyone logged beyond it is outside the walls.
 local ARENA={X=-123780,Y=28675}
 local next_positions=0
+-- whole-game-search ok: development diagnostic, off unless junon-positions.on is in the dev.txt telemetry folder (never in a release); at most every 2 s in battle
 local function log_positions()
     if os.time()<next_positions then return end
     next_positions=os.time()+2
@@ -546,6 +567,7 @@ end
 -- current round by asking the game to remove each enemy in our arena as dead
 -- (UEndFieldAPI.RequestDestroyEnemyInTerritory). Lets a survey run many rounds
 -- in one launch. Writes what it did to junon-kill.tsv.
+-- whole-game-search ok: development test tool, one search per junon-kill.on file placed in the dev.txt telemetry folder (never in a release); the file is removed first
 local function kill_round()
     if not diagnostics('junon-kill.on') then return end
     paths.remove('junon-kill.on')
@@ -574,6 +596,7 @@ end
 -- (one per line, e.g. BSC_Haste) to every party character in battle, for the rest
 -- of the battle (UEndBattleAPI.AddStatusChangeID, time type Infinity = 64).
 -- The buff wheel will use the same call. Writes results to junon-status.tsv.
+-- whole-game-search ok: development test tool, one search per junon-status.on file placed in the dev.txt telemetry folder (never in a release); the file is removed first
 local function apply_status_test()
     local fin=paths.open('junon-status.on','rb')
     if not fin then return end
@@ -617,10 +640,10 @@ function M.tick(db,pawn,policy)
         local battle=valid(field) and field:IsDuringBattle()
         if course_active() and not battle then battle_plan.course_check() end
         local nearby=dx*dx+dy*dy<=10000*10000 and math.abs(dz)<=1500
-        if nearby then far_ticks=0 else far_ticks=far_ticks+1 end
+        if nearby then far_ticks=0 else far_ticks=far_ticks+1;lever_scans=0 end -- a new visit may scan for the lever again
         local keep=nearby or course_active() or far_ticks<UNLOAD_AFTER
         local ready,status=battle_plan.update(pawn,enabled and keep,battle)
-        if ready and not was_ready then fit_done=false; next_fit=os.time()+FIT_SETTLE end -- levels (re)loaded: fit the new actors once settled
+        if ready and not was_ready then fit_done=false; fit_searches=0; next_fit=os.time()+FIT_SETTLE end -- levels (re)loaded: fit the new actors once settled
         was_ready=ready
         battle_plan_state=status
         if battle then pcall(log_positions); pcall(kill_round); pcall(apply_status_test) end

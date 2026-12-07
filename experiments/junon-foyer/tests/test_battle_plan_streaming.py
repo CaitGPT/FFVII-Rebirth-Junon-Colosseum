@@ -18,9 +18,11 @@ def fixture():
         world_id=77
         valid=function() return true end
         world={IsValid=valid,GetAddress=function() return world_id end}
+        dynamic_class={IsValid=valid}
         pawn={IsValid=valid,GetWorld=function() return world end}
         local function make(path)
             local s={IsValid=valid,loaded=false,visible=false,exists=false}
+            s.IsA=function(self,c) return c==dynamic_class end
             s.GetLoadedLevel=function(self) if self.loaded then return world end end
             s.IsLevelLoaded=function(self) return self.loaded end
             s.IsLevelVisible=function(self) return self.visible end
@@ -56,12 +58,21 @@ def fixture():
             marker.GetFName=function(self) return {ToString=function() return self.name end} end
             return marker
         end
-        StaticFindObject=function(path) assert(path=='/Script/Engine.StaticMeshActor');return world end
-        FindAllOf=function(class) assert(class=='LevelStreamingDynamic')
-            local out={}
-            for _,s in ipairs(all) do if s.exists then out[#out+1]=s end end
-            return out
+        StaticFindObject=function(path)
+            if path=='/Script/Engine.LevelStreamingDynamic' then return dynamic_class end
+            assert(path=='/Script/Engine.StaticMeshActor');return world
         end
+        -- Since 1.2.5 the levels come from the world's own array (UWorld.StreamingLevels):
+        -- a whole-game search here is a failure, except where a test allows it.
+        searches=0
+        FindAllOf=function(class) searches=searches+1; error('whole-game search: '..tostring(class)) end
+        extra={}  -- the world's other streaming levels (the settling tests)
+        world.StreamingLevels={ForEach=function(self,f)
+            local list={}
+            for _,s in ipairs(all) do if s.exists then list[#list+1]=s end end
+            for _,s in ipairs(extra) do list[#list+1]=s end
+            for i,s in ipairs(list) do f(i,{get=function() return s end}) end
+        end}
     ''')
     script = Path(__file__).resolve().parents[1] / 'ue4ss/JunonColosseum/Scripts/battle_plan.lua'
     module = lua.execute(script.read_text())
@@ -174,14 +185,12 @@ def test_quiet_means_nothing_pending_for_six_seconds():
     lua.execute("""
         clock = 1000; os.time = function() return clock end
         streaming = {}
-        local function lvl(name) return {IsValid=function() return true end,
+        local function lvl(name) return {IsValid=function() return true end, IsA=function() return false end,
             IsStreamingStatePending=function(self) return self.pending end, pending=true,
             GetWorldAssetPackageFName=function() return {ToString=function() return name end} end} end
         big = lvl('/Game/Level/Game/Field/1300-JUNOA/Big')
         strip = lvl('/Game/Level/Game/Field/1350-JNONT/1350-JNONT_Airport_Terrain_Strip')
-        streaming = {big, strip}
-        local plain = FindAllOf
-        FindAllOf = function(class) if class == 'LevelStreaming' then return streaming end return plain(class) end
+        extra = {big, strip}
     """)
     g = lua.globals()
     for c in (1000, 1003, 1006, 1009):        # big keeps streaming: not quiet, though unchanged
@@ -202,10 +211,9 @@ def test_a_level_that_never_finishes_waits_for_stuck():
     plan.STUCK = 20
     lua.execute("""
         clock = 1000; os.time = function() return clock end
-        local s = {IsValid=function() return true end, IsStreamingStatePending=function() return true end,
+        local s = {IsValid=function() return true end, IsA=function() return false end, IsStreamingStatePending=function() return true end,
             GetWorldAssetPackageFName=function() return {ToString=function() return '/Game/Other/Forever' end} end}
-        local plain = FindAllOf
-        FindAllOf = function(class) if class == 'LevelStreaming' then return {s} end return plain(class) end
+        extra = {s}
     """)
     g = lua.globals()
     for c in range(1000, 1019, 3):
@@ -570,7 +578,7 @@ def loader_fixture(line, clock=1000):
 
 def test_nothing_is_requested_while_the_package_loader_is_working():
     """The engine's own answer, in place of a flat wait and a sweep over every
-    streaming level (that sweep would trip this fixture's FindAllOf assert)."""
+    streaming level (since 1.2.5 that sweep reads the world's array; FindAllOf fails this fixture)."""
     lua, plan = loader_fixture("verified=1 busy=1 queued=3 inflight=2 suspended=0 at=1000")
     g = lua.globals()
     for c in (1000, 1005, 1030, 1100):
@@ -619,3 +627,50 @@ def test_an_unusable_answer_falls_back_to_the_floor_and_the_sweep():
         lua.execute('clock = 1012')
         plan.update(g.pawn, True, False)
         assert tags(g) == [ORDER[0]]      # the twelve-second floor, exactly as before
+
+
+def test_no_whole_game_search_from_a_load_to_the_arena_ready():
+    """1.2.5: every lookup reads the world's own StreamingLevels; FindAllOf (100-155 ms
+    of game thread each) is never called while the world's array can be read."""
+    lua, module = fixture()
+    module.QUIET = 6
+    g = lua.globals()
+    lua.execute('clock = 1000; os.time = function() return clock end')
+    for name in ['navserver', 'navmain', 'server', 'plan']:
+        for _ in range(4):
+            lua.execute('clock = clock + 3')
+            module.update(g.pawn, True, False)
+        lua.execute(f'ready({name})')
+    assert module.update(g.pawn, True, False) == (True, 'loaded_visible')
+    assert g.searches == 0 and module.lookups > 0 and module.lookup_source == 'world'
+
+
+def test_a_same_named_stream_of_another_class_is_not_taken_for_ours():
+    """The old FindAllOf('LevelStreamingDynamic') class filter is kept, with IsA."""
+    lua, module = fixture()
+    g = lua.globals()
+    lua.execute("""
+        local nav='/Game/Level/Game/Field/1350-JNONT/Layout/1350-JNONT_Btl_Navigation_Mod'
+        other={IsValid=valid,IsA=function() return false end,IsLevelLoaded=function() return true end,
+            GetWorldAssetPackageFName=function() return {ToString=function() return nav..'_ServerBuild' end} end}
+        extra={other}
+    """)
+    module.update(g.pawn, True, False)
+    assert tags(g) == [ORDER[0]]  # requested, not borrowed from the other class
+    assert module.update(g.pawn, True, False) == (False, 'loading_navigation_serverbuild')
+
+
+def test_the_search_is_only_a_fallback_when_the_world_array_cannot_be_read():
+    lua, module = fixture()
+    g = lua.globals()
+    lua.execute("""
+        world.StreamingLevels=nil
+        FindAllOf=function(class) searches=searches+1; assert(class=='LevelStreamingDynamic')
+            local out={}
+            for _,s in ipairs(all) do if s.exists then out[#out+1]=s end end
+            return out
+        end
+    """)
+    module.update(g.pawn, True, False)
+    assert g.searches >= 1 and module.lookup_source == 'search'
+    assert module.update(g.pawn, True, False) == (False, 'loading_navigation_serverbuild')

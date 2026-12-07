@@ -224,6 +224,30 @@ the game stopped, out of memory or on a bad read, with only game code on the sta
 already finds each course's round list in the loaded `Colosseum` table; `compat.lua` reads its answer (`lists=0` in
 `junon-rounds.ack`), and then `foyer.lua` withholds the board's Check point and shows the reason once a session. 🟡
 
+## Performance
+
+Measured 2026-12-07 on the Epic 1.005 test rig with a release-shaped install (the release zip only, no `dev.txt`),
+the harness and UE4SS's fix, from a save at the foyer noticeboard. 1.2.4 against 1.2.5, the same scenes:
+
+| Scene | 1.2.4 | 1.2.5 |
+| --- | --- | --- |
+| Foyer arrival, 90 s | 29.9 fps; stalls over 50/100/250 ms 13.3/2.0/0.7 a minute; 20.9 ms/s | 29.8 fps; 7.3/0.7/0.7 a minute; 16.4 ms/s |
+| Colosseum menu opened 3 times, 60 s | 26.0 fps; 47/16/0 a minute; 77.4 ms/s | 29.0 fps; 4/3/0 a minute; 10.5 ms/s |
+| A load into the foyer, 150 s | 35.8 fps; 10.8/5.2/2.4 a minute; 37.2 ms/s | 29.6 fps; 15.6/3.6/1.2 a minute; 29.3 ms/s |
+
+The load windows are not a fair pair: 1.2.5's was a second try after the harness failed to read the load list, and the
+harness's own work took more of it. The searches that are left, as the game log timed them:
+
+- Finding the arena's levels in the world's list: 3-20 ms each (about 300 levels), a few times on arrival.
+- The colosseum menu's rows: one search per opening, 143-263 ms.
+- The old lever: up to three searches per visit (315 ms each); the arena's spawn points, up to three per load (two
+  ran, 124-218 ms).
+- The arena's characters in a course: one search at a round's start, when enemies arrive and when an infusion is
+  picked (160-201 ms; four in a course-1 round, one per pick).
+
+Our whole-game search check (`check_whole_game_searches.py`) finds none outside these
+reasoned places.
+
 ## Limits
 
 - Rarely, the game stops on a black "Get Ready" or loading screen and never continues. We have seen it in the game's
