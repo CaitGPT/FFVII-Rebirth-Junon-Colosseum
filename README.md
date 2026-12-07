@@ -189,6 +189,7 @@ offline: `python -m pip install pytest lupa`, then `python -m pytest -q tests` i
 - FModel and CUE4Parse, for reading the game's files
 - Microsoft's DirectXTex (`texconv`), for the menu backdrop's texture
 - Ghidra, for reading the game's code
+- Our [address map](https://github.com/CaitGPT/FFVII-Rebirth-Address-Map) library (MIT), in the native helper
 - CityHash (Google, MIT), in our data-table builder
 - The Rebirth modding community
 

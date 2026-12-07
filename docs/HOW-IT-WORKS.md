@@ -171,8 +171,12 @@ helper talk through small files in the mod folder and through *markers*: transie
   checks the loader's per-thread state and serves engine work only on the game thread, at a safe point: the
   ProcessEvent of a Blueprint tick or a camera update, one unit of work per frame, and only while the package loader
   is idle. ✅
-- **Version check.** Before patching or calling into game code, the helper compares the first bytes of each function it
-  uses with this game build. On a mismatch it switches that feature off and says why in its acknowledgement file.
+- **Finding the game's code.** The helper holds no addresses. At start-up it finds the package loader, the arena code
+  and the infusion code by name and short code patterns through the [address map](https://github.com/CaitGPT/FFVII-Rebirth-Address-Map)
+  library (`native/third_party/rebirth_addr`), and checks that each function has the shape it expects. When something
+  is not found it switches that feature off and says why in its acknowledgement file. An offline test
+  (`Build-NativeIdentity.ps1 -TestGameExe`) runs the same search on game exe files; it passes on the six Steam builds
+  and Epic 1.005.
 - **Level loads.** `LevelStreamingDynamic.LoadLevelInstance` through reflection, with its parameters read from the
   function's reflected layout. A Lua call fails in UE4SS 3.0.1 because of its `bool` out-parameter.
 
@@ -226,5 +230,5 @@ already finds each course's round list in the loaded `Colosseum` table; `compat.
   own Combat Simulator fights too, without our courses. Restarting the game recovers. The helper logs the package
   loader's state when a round's enemies don't appear.
 - A course has at most 10 rounds.
-- The helper is tied to UE4SS 3.0.1 and this game build.
+- The helper is tied to UE4SS 3.0.1. Its code search works on any game build; the mod's data is for version 1.005.
 - Infusions don't carry between courses, by design.

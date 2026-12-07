@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.4: the helper finds the game's code on any build
+
+- The native helper found the package loader, the arena and the infusion code from tables for two builds (Steam
+  January 2025 and Epic 1.005), with patterns as a fallback. It now finds them by name and short code patterns at
+  start-up, through the address map library 2.0, and has no address tables. It is checked offline on the six Steam
+  builds and Epic 1.005, and tested in the game on Epic and Steam 1.005. The mod's data is still for game version 1.005.
+
 ## 1.2.3: every course row in the Junon look, and less work on the game's main thread
 
 - Some locked course rows on the colosseum menu kept the Gold Saucer's light look, while the rest were in Junon's
