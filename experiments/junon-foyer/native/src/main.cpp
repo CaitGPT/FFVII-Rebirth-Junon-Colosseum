@@ -17,7 +17,9 @@
 #include <Unreal/Property/FStrProperty.hpp>
 #include <Unreal/Property/FStructProperty.hpp>
 #include <DynamicOutput/Output.hpp>
-#include "find_addresses.hpp"
+#include "loader_sites.hpp"
+#include "arena_sites.hpp"
+#include "infusion_sites.hpp"
 #include <windows.h>
 #include <tlhelp32.h>
 #include <chrono>
@@ -234,68 +236,38 @@ namespace
     // +0x872a58 from exe+0x870e42c) only on the game thread and the loading
     // thread; a load flushed from a worker writes through null. So anything
     // that loads, edits tables or touches party data runs only on a thread
-    // that has that state. The slot is found per known build and checked
-    // against FlushLoading's own code (mov ecx,[rip+disp32] at +0xac reads the
-    // slot). On a build none of them matches, the guard answers "not the game
-    // thread" everywhere, so the helper does no engine work at all rather than
-    // run it from worker threads (2026-11-13; it used to allow all).
-    struct LoaderTlsBuild { const char* name; uintptr_t flushLoading; uintptr_t slot; };
-    constexpr LoaderTlsBuild LoaderTlsBuilds[]={
-        {"steam-2025-01",0x872a58,0x870e42c},   // ff7rebirth_.exe sha256 37D952FA...
-        {"epic-1.005",0x795590,0x8640bbc},      // 1.005_2026_0528_2133, sha256 73D13281... (derived offline 2026-11-13)
-    };
-    // Plain function (no C++ objects) so __try may guard the code read.
-    bool ReadsLoaderSlot(const uint8_t* fn,const uint8_t* want)
+    // that has that state. The slot comes from the address map
+    // (ue.AsyncLoaderThreadTls), on any build, and is accepted only if
+    // FlushAsyncLoading's own code reads it (loader_sites.hpp). If it is not
+    // found, the guard answers "not the game thread" everywhere, so the helper
+    // does no engine work at all rather than run it from worker threads
+    // (2026-11-13; it used to allow all).
+    // The development diagnostics (dev.txt) carry addresses read on the Steam January 2025 build alone; they run
+    // only there. Nothing a player uses depends on this.
+    bool DevAddressesApply()
     {
-        __try {
-            if(fn[0xac]!=0x8B || fn[0xad]!=0x0D) return false;
-            int32_t disp; std::memcpy(&disp,fn+0xae,4);
-            return fn+0xac+6+disp==want;
-        } __except(1) { return false; }
-    }
-    // The game build this executable is (index into LoaderTlsBuilds), or -1. Every
-    // per-build address table below is indexed by it; each feature still checks its
-    // own code bytes before use.
-    enum GameBuildId { SteamJan2025=0, Epic1005=1 };
-    int GameBuild()
-    {
-        static const int build=[]{
-            const auto base=reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
-            for(int i=0;i<int(std::size(LoaderTlsBuilds));++i)
-                if(ReadsLoaderSlot(base+LoaderTlsBuilds[i].flushLoading,base+LoaderTlsBuilds[i].slot)){
-                    std::ofstream(Dev("junon-native-identity-events.log"),std::ios::app)<<"game_thread_guard_ready "<<LoaderTlsBuilds[i].name<<"\n";
-                    Say(std::string("game version recognised as ")+LoaderTlsBuilds[i].name+"; the mod is on");
-                    return i;
-                }
-            std::ofstream(Dev("junon-native-identity-events.log"),std::ios::app)<<"game_thread_guard_unverified_unknown_build helper_engine_work_off\n";
-            return -1;
+        static const bool yes=[]{
+            const auto* base=reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+            const auto* nt=reinterpret_cast<const IMAGE_NT_HEADERS64*>(base+reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+            return nt->FileHeader.TimeDateStamp==0x678914BD;
         }();
-        return build;
+        return yes;
     }
-    // The TLS slot the async loader keeps only on the game thread. A build in the
-    // table gives it directly; any other build has to be found, which is what lets
-    // this work on a copy of the game we have never measured. Either way the slot
-    // is accepted only if FlushLoading's own code reads it.
     bool OnGameThread()
     {
         static const DWORD* slot=[]()->const DWORD*{
-            const auto* base=reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
-            const int build=GameBuild();
-            if(build>=0) return reinterpret_cast<const DWORD*>(base+LoaderTlsBuilds[build].slot);
-            const uintptr_t flush=Find::UniqueInText(
-                "48 89 5C 24 08 48 89 6C 24 10 56 57 41 56 B8 40 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 C5 F8 29 74 24 30 8B FA");
-            const uintptr_t found=flush?Find::FunctionOf(flush):0;
-            if(found && ReadsLoaderSlot(base+found,base+Find::Rip(found+0xac,2,6)))
-            {
-                const uintptr_t derived=Find::Rip(found+0xac,2,6);
-                Say("game version not in the table; found the loader's thread slot by pattern instead");
-                return reinterpret_cast<const DWORD*>(base+derived);
+            loader_sites::Sites found;
+            std::string why;
+            if(loader_sites::FindThreadSlot(found,why)){
+                std::ofstream(Dev("junon-native-identity-events.log"),std::ios::app)<<"game_thread_guard_ready\n";
+                Say("found the game's loader thread slot by name; the mod is on");
+                return reinterpret_cast<const DWORD*>(found.threadSlot);
             }
+            std::ofstream(Dev("junon-native-identity-events.log"),std::ios::app)<<"game_thread_guard_unverified helper_engine_work_off\n";
             Fault("JC-BUILD",
-                  "this game version is not one the mod knows, and the part of the game it needs "
-                  "could not be found in it either.",
-                  L"Junon Colosseum does not recognise this version of FINAL FANTASY VII REBIRTH, and "
-                  L"could not find the part of the game it needs by searching either.");
+                  "the part of the game the mod needs could not be found in this game version ("+why+").",
+                  L"Junon Colosseum could not find the part of FINAL FANTASY VII REBIRTH it needs in this "
+                  L"version of the game.");
             return nullptr;
         }();
         if(!slot) return false;
@@ -461,70 +433,35 @@ namespace
     // leaves the check off and work never waits for it.
     namespace Loader
     {
-        // Per game build (GameBuildId). Epic 1.005 found offline 2026-11-13: same code bytes, Creator's
-        // instructions at the same offsets, slot 17 of the moved vtable pointing at the moved function.
-        struct Addresses { uintptr_t global, vtable, isLoadingPackages, creator; };
-        constexpr Addresses Builds[]={
-            {0x149145d30,0x145de95e0,0x140872dec,0x14467796c},   // steam-2025-01
-            {0x14907beb0,0x145d23438,0x1407956f8,0x1444d3d98},   // epic-1.005
-        };
-        uintptr_t Global=0, Vtable=0, IsLoadingPackages=0, Creator=0;
-        constexpr int Slot=17;
+        // Found by name on any build (loader_sites.hpp); absolute addresses in this process.
+        uintptr_t Global=0, Vtable=0, IsLoadingPackages=0;
         int state=0;   // 0 unchecked, 1 verified, -1 unverified
-        // The same four addresses, found rather than looked up, for a build the table
-        // does not have. Everything here is checked again by Verify() before use.
-        void Discover()
-        {
-            const uintptr_t isLoading=Find::UniqueInText(
-                "33 D2 33 C0 F0 0F B1 91 08 02 00 00 75 0C 33 C0 F0 0F B1 91 0C 02 00 00 74 02 B2 01 8A C2 C3");
-            const uintptr_t creatorHit=Find::UniqueInText(
-                "40 53 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 83 3D ?? ?? ?? ?? 00 74 ?? E8 ?? ?? ?? ?? 48 8B C8");
-            const uintptr_t creator=creatorHit?Find::FunctionOf(creatorHit):0;
-            if(!isLoading || !creator) return;
-            // GPackageLoader is whatever the creator loads from and stores back to.
-            const uintptr_t loads=Find::Rip(creator+0x55,3,7), stores=Find::Rip(creator+0x67,3,7);
-            if(loads!=stores) return;
-            // The vtable is wherever slot 17 holds IsLoadingPackages. In a loaded image
-            // that entry holds the address the loader relocated it to, not the one in
-            // the file, so it has to be looked for at this run's own base.
-            const auto slots=Find::QwordsEqual(uint64_t(reinterpret_cast<uintptr_t>(Find::Base()))+isLoading);
-            if(slots.size()!=1 || slots[0]<uintptr_t(Slot)*8) return;
-            IsLoadingPackages=Code::ImageBase+isLoading;
-            Creator=Code::ImageBase+creator;
-            Global=Code::ImageBase+loads;
-            Vtable=Code::ImageBase+slots[0]-uintptr_t(Slot)*8;
-            Say("found the package loader by pattern, for a game version not in the table");
-        }
         bool Verify()
         {
             if(state) return state==1;
-            uint64_t slot=0;
-            const int build=GameBuild();
-            if(build>=0){ Global=Builds[build].global; Vtable=Builds[build].vtable; IsLoadingPackages=Builds[build].isLoadingPackages; Creator=Builds[build].creator; }
-            else Discover();
-            const bool ok=(Global&&Vtable&&IsLoadingPackages&&Creator)
-                && Code::Matches(IsLoadingPackages,"33 D2 33 C0 F0 0F B1 91 08 02 00 00 75 0C 33 C0 F0 0F B1 91 0C 02 00 00 74 02 B2 01 8A C2 C3")
-                && Code::RipTargets(Creator+0x55,"48 8B 0D",7,Global)    // mov rcx,[GPackageLoader]
-                && Code::RipTargets(Creator+0x67,"48 89 15",7,Global)    // mov [GPackageLoader],rdx
-                && Code::Qword(Code::At(Vtable+Slot*8),slot) && slot==Code::At(IsLoadingPackages);
+            loader_sites::Sites found;
+            std::string why;
+            const bool ok=loader_sites::Find(found,why);
+            if(ok){ Global=found.global; Vtable=found.vtable; IsLoadingPackages=found.isLoadingPackages; }
             state=ok?1:-1;
-            std::ofstream(Dev("junon-native-identity-events.log"),std::ios::app)<<(ok?"loader_check_ready\n":"loader_check_unverified_unknown_build\n");
-            if(!ok) Fault("JC-LOADER",
-                          "the game's package loader is not where this version of the mod expects it.",
-                          L"Junon Colosseum recognised this version of FINAL FANTASY VII REBIRTH, but the "
-                          L"part of the game it waits on while levels load is not what it expected.");
+            std::ofstream(Dev("junon-native-identity-events.log"),std::ios::app)<<(ok?"loader_check_ready\n":"loader_check_not_found\n");
+            if(ok) Say("found the package loader: "+loader_sites::Describe(found));
+            else Fault("JC-LOADER",
+                       "the game's package loader was not found ("+why+").",
+                       L"Junon Colosseum could not find the part of FINAL FANTASY VII REBIRTH it waits on while "
+                       L"levels load.");
             return ok;
         }
         // The loader's interface object, once its vtable is the verified one; else 0.
         uintptr_t Object()
         {
             uint64_t p=0, vtable=0;
-            if(!Verify() || !Code::Qword(Code::At(Global),p) || !p || !Code::Qword(p,vtable) || vtable!=Code::At(Vtable)) return 0;
+            if(!Verify() || !Code::Qword(Global,p) || !p || !Code::Qword(p,vtable) || vtable!=Vtable) return 0;
             return uintptr_t(p);
         }
         bool CallBusy(uintptr_t p,bool& out)
         {
-            __try { out=reinterpret_cast<bool(__fastcall*)(void*)>(Code::At(IsLoadingPackages))(reinterpret_cast<void*>(p)); return true; }
+            __try { out=reinterpret_cast<bool(__fastcall*)(void*)>(IsLoadingPackages)(reinterpret_cast<void*>(p)); return true; }
             __except(1) { return false; }
         }
         // True while packages are queued or in flight; false when idle or unverified.
@@ -1293,7 +1230,7 @@ namespace
         }
         void Start()
         {
-            if(GameBuild()!=SteamJan2025) return;   // dev diagnostics: old-build addresses only (not ported to 1.005)
+            if(!DevAddressesApply()) return;   // dev diagnostics: old-build addresses only (not ported to 1.005)
             std::thread([]{
                 ULONGLONG nextSearch=0;
                 for(;;){
@@ -1323,16 +1260,9 @@ namespace
     namespace ArenaReady
     {
         constexpr uintptr_t ImageBase=0x140000000;
-        // Per game build (GameBuildId). Epic 1.005 found offline 2026-11-13 by matching Prepare and the
-        // colosseum setup update instruction by instruction: the territory actor's fields (+0xe0ac/+0xe0b0/
-        // +0xe0b8, +0xddcc) and the registry layout are unchanged; Prepare calls the weak-pointer setter at
-        // +0xbf (old) / +0xbc (Epic).
-        struct Addresses { uintptr_t readyCheck, prepareFn, weakAssignFn, fieldGlobal, prepareCallsWeakAssign; };
-        constexpr Addresses Builds[]={
-            {0x140eb95b8,0x140f9a484,0x1419b1394,0x149001588,0xbf},   // steam-2025-01
-            {0x140bf5253,0x140e5e1c8,0x140834850,0x148f325f8,0xbc},   // epic-1.005
-        };
-        uintptr_t ReadyCheck=0, PrepareFn=0, WeakAssignFn=0, FieldGlobal=0;
+        // Found by name on any build (arena_sites.hpp): absolute addresses in this process. The territory actor's
+        // fields (+0xe0ac/+0xe0b0/+0xe0b8, +0xddcc) and the registry layout are the same on every build checked.
+        uintptr_t WeakAssignFn=0, FieldGlobal=0;
         const wchar_t* Package=STR("/Game/Level/Game/Field/1300-JUNOA/BattlePlan/1300-JUNOA_BattlePlan_ModJunonColosseum_ServerBuild");
         const wchar_t* Partner=STR("/Game/Level/Game/Field/1300-JUNOA/BattlePlan/1300-JUNOA_BattlePlan_ModJunonColosseum_ServerBuild.1300-JUNOA_BattlePlan_ModJunonColosseum_ServerBuild:PersistentLevel.UCBattle_TerritoryCmnActor");
         int state=0; // 0 unchecked, 1 enabled, -1 disabled
@@ -1348,12 +1278,6 @@ namespace
         void Log(const std::string& line)
         {
             std::ofstream(Dev("junon-native-identity-events.log"),std::ios::app) << line << "\n";
-        }
-        bool Matches(uintptr_t va,std::initializer_list<uint8_t> bytes)
-        {
-            size_t i=0;
-            for(uint8_t b:bytes){ uint8_t got=0; if(!Peek(va-ImageBase+base+i,got) || got!=b) return false; ++i; }
-            return true;
         }
         // Names are compared as text once per distinct value, then cached
         // (an FName built here with FNAME_Find did not equal the stored one).
@@ -1393,7 +1317,7 @@ namespace
         {
             if(state!=1) return 0;
             uintptr_t g=0,r=0,data=0; int num=0;
-            if(!Peek(FieldGlobal-ImageBase+base,g) || !Peek(g+0x278,r) || !r) return 0;
+            if(!Peek(FieldGlobal,g) || !Peek(g+0x278,r) || !r) return 0;
             Peek(r+0x7b8,data); Peek(r+0x7c0,num);
             const int32_t total=RC::Unreal::UObjectArray::GetNumElements();
             for(int i=0;i<num && i<2048;i++){
@@ -1405,73 +1329,6 @@ namespace
             }
             return 0;
         }
-        // The same four addresses for a build the table does not have, found from the
-        // game's own code. Prepare is located by pattern; the weak-pointer setter is
-        // whichever of its calls lands in the function that shares its tail; the ready
-        // check is the one compare on this field that is not inside Prepare; and the
-        // field global is named by another function a pattern can find.
-        // Everything found here is checked again by the caller before use.
-        uintptr_t Discover()
-        {
-            const uintptr_t prepareHit=Find::UniqueInText(
-                "48 89 5C 24 10 57 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B 81 B0 E0 00 00");
-            const uintptr_t prepare=prepareHit?Find::FunctionOf(prepareHit):0;
-            // The setter's entry differs between builds (one saves an extra register),
-            // so match the tail they share and keep the functions those matches land in.
-            std::vector<uintptr_t> weakCandidates;
-            for(const uintptr_t hit:Find::AllInText("48 89 74 24 10 57 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0"))
-                if(const uintptr_t fn=Find::FunctionOf(hit)) weakCandidates.push_back(fn);
-            const uintptr_t fieldAnchorHit=Find::UniqueInText(
-                "48 89 5C 24 08 57 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B D9 48 85 D2 0F 84");
-            const uintptr_t fieldAnchor=fieldAnchorHit?Find::FunctionOf(fieldAnchorHit):0;
-            if(!prepare || weakCandidates.empty() || !fieldAnchor) return 0;
-            // Of those, the one Prepare actually calls is the setter.
-            uintptr_t weak=0;
-            for(const uintptr_t target:Find::CallsIn(prepare,0x140))
-                for(const uintptr_t candidate:weakCandidates)
-                    if(target==candidate)
-                    {
-                        if(weak && weak!=target) return 0;   // two of them: too ambiguous
-                        weak=target;
-                    }
-            if(!weak) return 0;
-            // Prepare must really call it, and that call's offset is what the check needs.
-            uintptr_t callsAt=0;
-            for(size_t i=0;i+5<=0x140;++i)
-            {
-                if(Find::Base()[prepare+i]!=0xE8) continue;
-                int32_t rel=0;
-                std::memcpy(&rel,Find::Base()+prepare+i+1,4);
-                if(uintptr_t(int64_t(prepare)+int64_t(i)+5+rel)!=weak) continue;
-                if(callsAt) return 0;          // called twice: too ambiguous to pick
-                callsAt=i;
-            }
-            if(!callsAt) return 0;
-            // Two compares on this field: one is inside Prepare, the other opens Ready.
-            uintptr_t ready=0;
-            {
-                const std::vector<int> want=Find::Parse("83 B9 AC E0 00 00 FF");
-                const Find::Region text=Find::Text();
-                const uint8_t* start=Find::Base()+text.rva;
-                int seen=0;
-                for(size_t i=0;i+want.size()<=text.size;++i)
-                {
-                    size_t j=0;
-                    for(;j<want.size();++j) if(start[i+j]!=uint8_t(want[j])) break;
-                    if(j!=want.size()) continue;
-                    const uintptr_t at=text.rva+i;
-                    ++seen;
-                    if(Find::FunctionOf(at)!=prepare){ if(ready) return 0; ready=at; }
-                }
-                if(seen!=2 || !ready) return 0;
-            }
-            ReadyCheck=Code::ImageBase+ready;
-            PrepareFn=Code::ImageBase+prepare;
-            WeakAssignFn=Code::ImageBase+weak;
-            FieldGlobal=Code::ImageBase+Find::Rip(fieldAnchor+0x36,3,7);
-            Say("found the arena by pattern, for a game version not in the table");
-            return callsAt;
-        }
         // Game thread, at a safe point, every 250 ms (FrameWork).
         void Tick()
         {
@@ -1480,29 +1337,21 @@ namespace
                 base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
                 // cmp dword [rcx+0xe0ac],-1 opens Ready; Prepare reads +0xe0b0 the same way,
                 // and links the partner through the weak-pointer setter we call.
-                const int build=GameBuild();
-                bool ok=false;
-                uintptr_t callsWeakAt=0;
-                if(build>=0){
-                    const auto& a=Builds[build];
-                    ReadyCheck=a.readyCheck; PrepareFn=a.prepareFn; WeakAssignFn=a.weakAssignFn; FieldGlobal=a.fieldGlobal;
-                    callsWeakAt=a.prepareCallsWeakAssign;
-                }
-                else callsWeakAt=Discover();
-                ok=ReadyCheck && PrepareFn && WeakAssignFn && FieldGlobal && callsWeakAt
-                   && Matches(ReadyCheck,{0x83,0xb9,0xac,0xe0,0x00,0x00,0xff})
-                   && Code::CallsTo(PrepareFn+callsWeakAt,WeakAssignFn);
+                arena_sites::Sites found;
+                std::string why;
+                const bool ok=arena_sites::Find(found,why);
+                if(ok){ WeakAssignFn=found.weakAssign; FieldGlobal=found.fieldGlobal; }
                 state=ok?1:-1;
-                Log(ok?"arena_ready_enabled":"arena_ready_disabled_unknown_build");
-                if(!ok) Fault("JC-ARENA",
-                              "the arena's own readiness check is not where this version of the mod "
-                              "expects it.",
-                              L"Junon Colosseum recognised this version of FINAL FANTASY VII REBIRTH, but "
-                              L"the part of the game that reports the arena ready is not what it expected.");
+                Log(ok?"arena_ready_enabled":"arena_ready_disabled_not_found");
+                if(ok) Say("found the arena: "+arena_sites::Describe(found));
+                else Fault("JC-ARENA",
+                           "the arena's own readiness check was not found ("+why+").",
+                           L"Junon Colosseum could not find the part of FINAL FANTASY VII REBIRTH that reports "
+                           L"the arena ready.");
             }
             if(state!=1) return;
             uintptr_t g=0,r=0,data=0; int num=0;
-            if(!Peek(FieldGlobal-ImageBase+base,g) || !Peek(g+0x278,r) || !r) return;
+            if(!Peek(FieldGlobal,g) || !Peek(g+0x278,r) || !r) return;
             Peek(r+0x7b8,data); Peek(r+0x7c0,num);
             auto& isOurs=IsOurs;
             auto& isRoundKey=IsRoundKey;
@@ -1586,7 +1435,7 @@ namespace
                 }
                 if(!partner){ continue; }
                 using WeakAssign=void(*)(void*,void*);
-                reinterpret_cast<WeakAssign>(WeakAssignFn-ImageBase+base)(reinterpret_cast<void*>(o+0xe0b8),partner);
+                reinterpret_cast<WeakAssign>(WeakAssignFn)(reinterpret_cast<void*>(o+0xe0b8),partner);
                 *reinterpret_cast<int32_t*>(o+0xe0ac)=-1;
                 preparedAt=GetTickCount64();
                 Log(relink?"arena_ready_relinked":"arena_ready_prepared");
@@ -1864,7 +1713,7 @@ namespace
         }
         void Tick()
         {
-            if(GameBuild()!=SteamJan2025) return;   // dev diagnostics: old-build addresses only (not ported to 1.005)
+            if(!DevAddressesApply()) return;   // dev diagnostics: old-build addresses only (not ported to 1.005)
             const auto now=std::chrono::steady_clock::now();
             const auto trigger=Dev("junon-stall.on");
             std::error_code ec;
@@ -1958,7 +1807,6 @@ namespace
     // disables the feature for the session.
     namespace InfusionSkills
     {
-        constexpr uintptr_t ImageBase=0x140000000;
         constexpr uint8_t PartyTypes=7;          // EPlayerType 0..6, Cloud .. Cait Sith
         constexpr uint8_t Variants=4;
         constexpr uintptr_t BlockStart=0x88, BlockSize=0x22e8, SkillMap=0x2040, StatusResist=0x20b0, SpecialResist=0x20c0;
@@ -1981,51 +1829,18 @@ namespace
         using RequestDtorFn=void(__fastcall*)(Request* request);
         using QueryFn=bool(__fastcall*)(void* mgr,float* out,uint8_t playerType,uint8_t type);
 
-        // Address in this build and its exact first bytes (rel32 and RIP
-        // displacements included: they pin the callees and globals too).
-        struct Site { const char* name; uintptr_t va; const char* bytes; };
-        // Per game build (GameBuildId), in Sites order. Epic 1.005 found offline 2026-11-13 by instruction
-        // matching and callers (Update: 4 callers agree, RequestDtor: 5); the party block layout (0x88 +
-        // n*0x22e8, 0x2040/0x20b0/0x20c0) and the request fields Update reads are unchanged. Query (a
-        // diagnostic read only) was not found on 1.005: optional there (va 0).
-        constexpr Site SteamSites[]={
-            {"Mgr",0x140a690c0,"48 8B 0D 79 73 83 08 33 C0 48 85 C9 74 07 48 8B 81 90 04 00 00 C3"},
-            {"Block",0x140ac3c7c,"48 89 5C 24 08 57 B8 20 00 00 00 E8 D4 C4 69 01 48 2B E0 0F B6 DA 48 8B F9 80 FB 0F 73 2B E8 85"},
-            {"MapAddKey",0x1413e6660,"48 89 54 24 10 53 B8 20 00 00 00 E8 F0 9A D7 00 48 2B E0 4C 8B C2 48 8B D9 48 8D 54 24 30 E8 61"},
-            {"MapFind",0x1412eee58,"40 53 B8 20 00 00 00 E8 FC 12 E7 00 48 2B E0 4C 8B C2 48 8B D9 48 8D 54 24 30 E8 6D C9 68 FF 83"},
-            {"MapClearKey",0x141870070,"48 85 D2 74 74 48 89 5C 24 08 48 89 74 24 18 57 B8 20 00 00 00 E8 D6 00 8F 00 48 2B E0 4C 8B C2"},
-            {"MakeAccessor",0x140be30ac,"40 53 B8 20 00 00 00 E8 A8 D0 57 01 48 2B E0 33 C0 48 8B D9 48 89 41 08 88 41 18 48 89 44 24 30"},
-            {"AddRow",0x1415c9544,"48 89 5C 24 08 44 88 4C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9 B8 F0 00 00 00 E8 F8 6B B9 00 48 2B E0 C5 F8 29 B4 24 E0 00 00 00"},
-            {"StatusResist",0x14140477c,"B8 28 00 00 00 E8 DA B9 D5 00 48 2B E0 48 63 C2 48 8D 15 2D E0 E1 04 48 83 C4 28 48 FF 24 C2 CC"},
-            {"SpecialResist",0x1414047bc,"B8 28 00 00 00 E8 9A B9 D5 00 48 2B E0 48 63 C2 48 8D 15 CD DF E1 04 48 83 C4 28 48 FF 24 C2 CC"},
-            {"Update",0x140f3e2e4,"48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 C0 FE FF FF B8 40 02 00 00 E8 5A 1E"},
-            {"RequestDtor",0x140be7368,"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 B8 20 00 00 00 E8 DE 8D 57 01 48 2B E0 33 ED 48"},
-            {"Query",0x1410092a8,"44 88 4C 24 20 53 B8 80 00 00 00 E8 A8 6E 15 01 48 2B E0 83 22 00 48 8B DA 41 8A D0 E8 B3 A9 AB"},
-        };
-        constexpr Site EpicSites[]={
-            {"Mgr",0x14092deec,"48 8B 0D 6D A6 8A 08 33 C0 48 85 C9 74 07 48 8B 81 90 04 00 00 C3"},
-            {"Block",0x140f72e34,"48 89 5C 24 08 57 B8 20 00 00 00 E8 3C 8D 1F 01 48 2B E0 0F B6 DA 48 8B F9 80 FB 0F 73 2B E8 BD"},
-            {"MapAddKey",0x141278f64,"48 89 54 24 10 53 B8 20 00 00 00 E8 0C 2C EF 00 48 2B E0 4C 8B C2 48 8B D9 48 8D 54 24 30 E8 A1"},
-            {"MapFind",0x140c2c694,"40 53 B8 20 00 00 00 E8 E0 F4 53 01 48 2B E0 4C 8B C2 48 8B D9 48 8D 54 24 30 E8 75 5F CD FF 83"},
-            {"MapClearKey",0x14181b654,"48 85 D2 74 77 48 89 5C 24 08 48 89 74 24 18 57 B8 20 00 00 00 E8 12 05 95 00 48 2B E0 4C 8B C2"},
-            {"MakeAccessor",0x1407ff32c,"40 53 B8 20 00 00 00 E8 48 C8 96 01 48 2B E0 33 C0 48 8B D9 48 89 41 08 88 41 18 48 89 44 24 30"},
-            {"AddRow",0x14095be04,"48 89 5C 24 08 44 88 4C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9 B8 F0 00 00 00 E8 58 FD 80 01 48 2B E0 C5 F8 29 B4 24 E0 00 00 00"},
-            {"StatusResist",0x1409618ac,"B8 28 00 00 00 E8 CA A2 80 01 48 2B E0 48 63 C2 48 8D 15 CD 86 80 05 48 8B 14 C2 48 83 C4 28 48"},
-            {"SpecialResist",0x1409618f4,"B8 28 00 00 00 E8 82 A2 80 01 48 2B E0 48 63 C2 48 8D 15 0D 87 80 05 48 8B 14 C2 48 83 C4 28 48"},
-            {"Update",0x140c2a79c,"48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 A0 FE FF FF B8 60 02 00 00 E8 C2 13"},
-            {"RequestDtor",0x140dab118,"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 B8 20 00 00 00 E8 4E 0A 3C 01 48 2B E0 33 ED 48"},
-            {"Query",0,""},
-        };
-        static_assert(std::size(SteamSites)==std::size(EpicSites));
-        Site Mgr,Block,MapAddKey,MapFind,MapClearKey,MakeAccessor,AddRow,StatusGetter,SpecialGetter,Update,RequestDtor,Query;
-        Site* const Sites[]={&Mgr,&Block,&MapAddKey,&MapFind,&MapClearKey,&MakeAccessor,&AddRow,&StatusGetter,&SpecialGetter,&Update,&RequestDtor,&Query};
+        // Where the infusion code is in the running game: found at start-up by infusion_sites::Find
+        // (src/infusion_sites.hpp), on any build, by name and short code patterns; no address is written here.
+        struct Site { const char* name; uintptr_t va; };   // va: an address in the running image, 0 if absent
+        Site Mgr{"Mgr"},Block{"Block"},MapAddKey{"MapAddKey"},MapFind{"MapFind"},MapClearKey{"MapClearKey"},
+            MakeAccessor{"MakeAccessor"},AddRow{"AddRow"},StatusGetter{"StatusResist"},SpecialGetter{"SpecialResist"},
+            Update{"Update"},RequestDtor{"RequestDtor"},Query{"Query"};
 
         std::string RequestPath() { return Shared("junon-infusions.req"); }
         std::string AckPath() { return Shared("junon-infusions.ack"); }
-        uintptr_t base=0;
         int state=0;                 // 0 unchecked, 1 ready, -1 disabled
         std::string disabled;        // why
-        template<class F> F At(const Site& s){ return reinterpret_cast<F>(s.va-ImageBase+base); }
+        template<class F> F At(const Site& s){ return reinterpret_cast<F>(s.va); }
         void Log(const std::string& line)
         {
             const auto stamp=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -2033,20 +1848,6 @@ namespace
         }
 
         // --- SEH-guarded game calls (plain data only inside __try) ---
-        bool ByteAt(uintptr_t at,uint8_t& out){ __try { out=*reinterpret_cast<const uint8_t*>(at); return true; } __except(1) { return false; } }
-        int Hex(char c){ return c>='0'&&c<='9'?c-'0':c>='A'&&c<='F'?c-'A'+10:c>='a'&&c<='f'?c-'a'+10:-1; }
-        bool Matches(const Site& s)
-        {
-            uintptr_t at=s.va-ImageBase+base;
-            for(const char* p=s.bytes;;){
-                while(*p==' ') ++p;
-                if(!*p) return true;
-                const int hi=Hex(p[0]), lo=hi<0?-1:Hex(p[1]);
-                uint8_t got=0;
-                if(lo<0 || !ByteAt(at++,got) || got!=uint8_t(hi*16+lo)) return false;
-                p+=2;
-            }
-        }
         bool CallMgr(void*& out){ __try { out=At<MgrFn>(Mgr)(); return true; } __except(1) { return false; } }
         bool CallBlock(void* mgr,uint8_t pt,uint8_t*& out){ __try { out=At<BlockFn>(Block)(mgr,pt); return true; } __except(1) { return false; } }
         bool CallFind(void* map,uint64_t key,RawArray*& out){ __try { out=At<MapFindFn>(MapFind)(map,key); return true; } __except(1) { return false; } }
@@ -2134,131 +1935,22 @@ namespace
             const auto back=n.ToString();
             return back.size()==wide.size() && _wcsicmp(back.c_str(),wide.c_str())==0 ? raw : 0;
         }
-        // One resist getter: the only thunk whose table holds exactly `length` stubs,
-        // each bounds-checking the structure field at `field` with its own index.
-        bool FindResist(Site& out,const char* name,uint32_t field,uint32_t length)
-        {
-            uintptr_t found=0;
-            for(const uintptr_t thunk:Find::AllInText("B8 28 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 63 C2 48 8D 15"))
-            {
-                // These thunks are leaves with no unwind information, so .pdata cannot
-                // confirm them; the pattern starts at the first byte, which is the entry.
-                const uintptr_t entry=Find::FunctionOf(thunk);
-                if(entry && entry!=thunk) continue;
-                const uintptr_t table=Find::Rip(thunk+16,3,7);
-                uint32_t counted=0;
-                for(;;counted++)
-                {
-                    uint64_t target=0;
-                    if(!Code::Qword(Code::At(Code::ImageBase+table+counted*8),target)) break;
-                    // A jump table in a loaded image holds addresses the loader relocated,
-                    // so they count from this run's base rather than the preferred one.
-                    const uintptr_t runBase=reinterpret_cast<uintptr_t>(Find::Base());
-                    if(uintptr_t(target)<runBase) break;
-                    const uintptr_t stub=uintptr_t(target)-runBase;
-                    uint8_t head[11]{};
-                    bool read=true;
-                    for(int i=0;i<11 && read;i++) read=Code::Byte(Code::At(Code::ImageBase+stub)+i,head[i]);
-                    if(!read) break;
-                    // mov rax|rcx,[rcx+8] ; cmp dword [reg+field], index
-                    if(head[0]!=0x48 || head[1]!=0x8B || head[3]!=0x08 || head[4]!=0x83) break;
-                    uint32_t at=0; std::memcpy(&at,head+6,4);
-                    if(at!=field || head[10]!=uint8_t(counted)) break;
-                }
-                if(counted!=length) continue;
-                if(found){ Disable(std::string("ambiguous ")+name); return false; }
-                found=thunk;
-            }
-            if(!found){ Disable(std::string("not_found ")+name); return false; }
-            out=Site{name,Code::ImageBase+found,nullptr};
-            return true;
-        }
-        // The same twelve addresses for a build the table does not have. Each pattern
-        // was generated from one of the builds we measured and then required to match
-        // exactly once in the other, at the address that build's table already names,
-        // so every one of them has survived a recompilation of the game. Finding a
-        // site this way is itself the byte check: there is no stored signature for a
-        // build nobody has seen, and anything ambiguous is refused rather than guessed.
-        bool Discover()
-        {
-            struct ByPattern { Site* site; const char* name; const char* pattern; };
-            const ByPattern wanted[]={
-                {&Mgr,"Mgr","48 8B 0D ?? ?? ?? ?? 33 C0 48 85 C9 74 ?? 48 8B 81 90 04 00 00"},
-                {&Block,"Block","48 89 5C 24 08 57 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F B6 DA 48 8B F9 80 FB 0F"},
-                {&MapAddKey,"MapAddKey","48 89 54 24 10 53 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B C2 48 8B D9"},
-                {&MapFind,"MapFind","40 53 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B C2 48 8B D9 48 8D 54 24 30 E8 ?? ?? ?? ?? 83 38 FF"},
-                {&MapClearKey,"MapClearKey","48 85 D2 74 ?? 48 89 5C 24 08 48 89 74 24 18 57 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B C2"},
-                {&AddRow,"AddRow","48 89 5C 24 08 44 88 4C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9 B8 F0 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 C5 F8 29 B4 24 E0 00 00 00"},
-                {&RequestDtor,"RequestDtor","48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 33 ED 48 8B D9 39 69 08"},
-                {&Update,"Update","48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? FE FF FF B8 ?? 02 00 00 E8 ?? ?? ?? 01 48 2B E0 C5 F8 29 B4 24 ?? 02 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? 01 00 00 48 8B F1"},
-            };
-            for(const auto& w:wanted)
-            {
-                const uintptr_t hit=Find::UniqueInText(w.pattern);
-                // Each pattern starts at its function's first byte. Small leaf functions
-                // carry no unwind information, so .pdata cannot confirm them; the match
-                // itself is the entry in that case.
-                const uintptr_t known=hit?Find::FunctionOf(hit):0;
-                const uintptr_t entry=known?known:hit;
-                if(!entry){ Disable(std::string("not_found ")+w.name); return false; }
-                *w.site=Site{w.name,Code::ImageBase+entry,nullptr};
-            }
-
-            // MakeAccessor cannot be found by its own code: the game holds several
-            // accessor makers whose sixty bytes are identical apart from the vtable
-            // each installs, and four or five of them are called from Update. What
-            // tells it apart is what Update does with the result - every row it adds
-            // is built by this one. So among Update's calls to a maker, take the one
-            // that is the last maker called before each AddRow, and require every
-            // AddRow to agree. The game has no RTTI to ask instead.
-            static const char* const accessorPrefix=
-                "40 53 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 33 C0 48 8B D9 48 89 41 08 88 41 18 48 89 44 24 30";
-            uintptr_t updateBegin=0,updateEnd=0;
-            if(!Find::FunctionExtent(Update.va-Code::ImageBase,updateBegin,updateEnd))
-            { Disable("no_extent Update"); return false; }
-            const uintptr_t addRow=AddRow.va-Code::ImageBase;
-            uintptr_t accessor=0,lastMaker=0; int rows=0;
-            for(const auto& call:Find::CallSitesIn(updateBegin,updateEnd-updateBegin))
-            {
-                if(Find::MatchesAt(call.second,accessorPrefix)){ lastMaker=call.second; continue; }
-                if(call.second!=addRow) continue;
-                ++rows;
-                if(!lastMaker){ Disable("no_maker_before_AddRow"); return false; }
-                if(accessor && accessor!=lastMaker){ Disable("ambiguous MakeAccessor"); return false; }
-                accessor=lastMaker;
-            }
-            if(!rows || !accessor){ Disable("not_found MakeAccessor"); return false; }
-            MakeAccessor=Site{"MakeAccessor",Code::ImageBase+accessor,nullptr};
-
-            // The two resist getters are jump-table thunks of identical shape, so they
-            // are told apart by what their tables are for, not by where they sit. Every
-            // entry is a stub that bounds-checks one list and carries its own index, so
-            // a table is as long as the run 0,1,2,... it holds: the status list has
-            // sixteen entries and checks +0xa8, the special list has three and +0xb8.
-            if(!FindResist(StatusGetter,"StatusResist",0xa8,16)) return false;
-            if(!FindResist(SpecialGetter,"SpecialResist",0xb8,3)) return false;
-
-            Query=Site{"Query",0,nullptr};   // a diagnostic read; absent on 1.005 too
-            Say("found the infusion code by pattern, for a game version not in the table");
-            return true;
-        }
         bool Init()
         {
             if(state) return state==1;
-            base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
             started=std::filesystem::file_time_type::clock::now();
-            const int build=GameBuild();
-            if(build<0){ if(!Discover()) return false; }
-            else {
-                const Site* table=build==Epic1005?EpicSites:SteamSites;
-                for(size_t i=0;i<std::size(Sites);i++) *Sites[i]=table[i];
-            }
-            for(const Site* s:Sites)
-                if(s->va && s->bytes && !Matches(*s)){
-                    std::ostringstream o; o<<"signature_mismatch "<<s->name<<" 0x"<<std::hex<<s->va;
-                    Disable(o.str());
-                    return false;
-                }
+            infusion_sites::Sites found;
+            std::string why;
+            if(!infusion_sites::Find(found,why)){ Disable("not_found "+why); return false; }
+            // The party block layout read from the game's code must be the one this helper writes to.
+            if(found.blockStart!=BlockStart || found.blockSize!=BlockSize || found.variants!=Variants || found.skillMap!=SkillMap
+               || found.statusResistAt!=StatusResist || found.specialResistAt!=SpecialResist || found.statusCount!=16 || found.specialCount!=3)
+            { Disable("layout_changed "+infusion_sites::Describe(found)); return false; }
+            Mgr.va=found.mgr; Block.va=found.block; MapAddKey.va=found.mapAddKey; MapFind.va=found.mapFind;
+            MapClearKey.va=found.mapClearKey; MakeAccessor.va=found.makeAccessor; AddRow.va=found.addRow;
+            StatusGetter.va=found.statusResist; SpecialGetter.va=found.specialResist; Update.va=found.update;
+            RequestDtor.va=found.requestDtor; Query.va=found.query;   // Query: a diagnostic read, optional
+            Log("found\t"+infusion_sites::Describe(found)+(found.query?"":"\tno Query: "+found.queryWhy));
             RC::Unreal::FName k(STR("JUNON_INFUSION"),RC::Unreal::FNAME_Add);
             key=Raw(k);
             if(!uint32_t(key) || k.ToString()!=STR("JUNON_INFUSION")){ Disable("key_name_failed"); return false; }
@@ -2608,7 +2300,7 @@ namespace
         }
         void Start()
         {
-            if(GameBuild()!=SteamJan2025) return;   // dev diagnostics: old-build addresses only (not ported to 1.005)
+            if(!DevAddressesApply()) return;   // dev diagnostics: old-build addresses only (not ported to 1.005)
             std::thread([]{
                 const uintptr_t base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
                 lo=base; hi=base+0x7000000;
@@ -2711,7 +2403,7 @@ namespace
         }
         void Start()
         {
-            if(GameBuild()!=SteamJan2025) return;   // dev diagnostics: old-build addresses only (not ported to 1.005)
+            if(!DevAddressesApply()) return;   // dev diagnostics: old-build addresses only (not ported to 1.005)
             std::thread([]{
                 const uintptr_t base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
                 bool installed=false, armed=false; LONG written=0;
@@ -2981,7 +2673,7 @@ namespace
         // Game thread, at a safe point, once a second (FrameWork).
         void Tick()
         {
-            if(GameBuild()!=SteamJan2025) return;   // dev diagnostics: old-build addresses only (not ported to 1.005)
+            if(!DevAddressesApply()) return;   // dev diagnostics: old-build addresses only (not ported to 1.005)
             const auto now=GetTickCount64();
             if(!rooted.empty()) Release(now);
             const auto trigger=Dev("junon-spawnstall.on");

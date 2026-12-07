@@ -12,7 +12,10 @@ param(
     [string]$ImguiSource='',
     [string]$ImguiTextEditSource='',
     # UE4SS.lib, the import library of the UE4SS 3.0.1 DLL the mod runs under.
-    [string]$Ue4ssImportLib=''
+    [string]$Ue4ssImportLib='',
+    # Build and run only the offline code search test on these game exes (ff7rebirth_.exe, any build), read from
+    # disk; no UE4SS needed.
+    [string[]]$TestGameExe=@()
 )
 # Builds the native helper (Release\main.dll) from native/. The release zip's
 # Mods\JunonColosseum\dlls\main.dll is this file.
@@ -26,6 +29,17 @@ function Setting([string]$key,[string]$value) {
     throw "Set -$key, or $key in $ConfigPath (see build-config.example.json)"
 }
 $cmakeExe=Setting 'CMake' $CMake
+if($TestGameExe.Count){
+    & $cmakeExe -S (Join-Path $PSScriptRoot 'native') -B $BuildDirectory -G 'Visual Studio 17 2022' -A x64 -DJC_SITES_TESTS_ONLY=ON
+    if($LASTEXITCODE -ne 0){throw 'Configure failed'}
+    & $cmakeExe --build $BuildDirectory --config Release
+    if($LASTEXITCODE -ne 0){throw 'Compilation failed'}
+    foreach($test in 'sites_test','infusion_sites_test'){
+        & (Join-Path $BuildDirectory "Release\$test.exe") @TestGameExe
+        if($LASTEXITCODE -ne 0){throw "$test`: the code search failed on at least one exe"}
+    }
+    return
+}
 & $cmakeExe -S (Join-Path $PSScriptRoot 'native') -B $BuildDirectory -G 'Visual Studio 17 2022' -A x64 `
     "-DUE4SS_SOURCE=$(Setting 'Ue4ssSource' $Ue4ssSource)" `
     "-DUEPSEUDO_SOURCE=$(Setting 'UEPseudoSource' $UEPseudoSource)" `
