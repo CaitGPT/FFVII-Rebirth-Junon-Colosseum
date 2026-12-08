@@ -40,6 +40,8 @@ def test_runtime_switches_saves_without_touching_vanilla_flags():
         package.preload.devtools = function() return {tick=function() end} end
         package.preload.branding = function() return {tick=function() end, register=function() end} end
         package.preload.compat = function() return {tick=function() end} end
+        package.preload.texts = function() return {japanese=function() return false end} end
+        package.preload.table_texts = function() return {register=function() end} end
         hooks, game_thread_calls = {}, 0
         RegisterHook = function(name, pre, post) hooks[name] = post; return 1, 2 end
         FName = function(s) return s end

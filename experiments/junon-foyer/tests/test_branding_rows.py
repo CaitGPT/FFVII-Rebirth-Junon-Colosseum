@@ -70,6 +70,8 @@ function row_change() hooks['/Script/EndGame.EndColosseumMenu:OnCourseMenuSelect
 
 def load(junon=True):
     lua = LuaRuntime(unpack_returned_tuples=True)
+    # branding.lua requires texts.lua (and game_lang.lua, buffwheel_data.lua) beside it.
+    lua.globals().package.path = (SCRIPTS / '?.lua').as_posix() + ';' + lua.globals().package.path
     lua.execute(SETUP)
     if not junon:
         lua.execute('pawn_at = {X = 0, Y = 0}')
@@ -114,6 +116,7 @@ def test_rows_are_not_styled_outside_junon():
 def load_counting():
     """As load(), with a clock and a count of whole-game searches."""
     lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.globals().package.path = (SCRIPTS / '?.lua').as_posix() + ';' + lua.globals().package.path
     lua.execute(SETUP)
     lua.execute('''
         clock = 1000; os.time = function() return clock end

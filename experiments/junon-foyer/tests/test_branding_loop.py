@@ -46,6 +46,8 @@ end
 
 def load():
     lua = LuaRuntime(unpack_returned_tuples=True)
+    # branding.lua requires texts.lua (and game_lang.lua, buffwheel_data.lua) beside it.
+    lua.globals().package.path = (SCRIPT.parent / '?.lua').as_posix() + ';' + lua.globals().package.path
     lua.execute(SETUP)
     branding = lua.execute(f"return dofile([[{SCRIPT.as_posix()}]])")
     branding.register()

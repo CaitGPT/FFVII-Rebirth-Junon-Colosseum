@@ -113,7 +113,7 @@ if ($Mode -eq 'Build') {
     $backdropOutput=Join-Path $stage 'End\Content\Menu\Billboard\Common\U_Com_JunonArena_Bg1.uasset'
     & dotnet $builder clone-backdrop $BackdropSource $BackdropPixels $backdropOutput
     if($LASTEXITCODE -ne 0){throw 'Backdrop texture validation failed'}
-    foreach ($file in 'main.lua','gate.lua','foyer.lua','invitation.lua','flow.lua','battle_plan.lua','buffwheel.lua','buffwheel_data.lua','devtools.lua','branding.lua','paths.lua','compat.lua','leash.lua') { $from=if($file -eq 'buffwheel_data.lua' -and $LuaDataPath){$LuaDataPath}else{Join-Path $PSScriptRoot "ue4ss\JunonColosseum\Scripts\$file"}; CopyVerified $from (Join-Path $runtimeStage $file) }
+    foreach ($file in 'main.lua','gate.lua','foyer.lua','invitation.lua','flow.lua','battle_plan.lua','buffwheel.lua','buffwheel_data.lua','devtools.lua','branding.lua','paths.lua','compat.lua','leash.lua','game_thread_gate.lua','game_lang.lua','texts.lua','table_texts.lua') { $from=if($file -eq 'buffwheel_data.lua' -and $LuaDataPath){$LuaDataPath}else{Join-Path $PSScriptRoot "ue4ss\JunonColosseum\Scripts\$file"}; CopyVerified $from (Join-Path $runtimeStage $file) }
     # UnrealReZen supplies an empty pak stub, but its zen archive omits new
     # packages and their store entries. Retain that output for diagnosis; stage
     # and register all actual raw packages through the native-format writer.
@@ -155,7 +155,7 @@ if ($Mode -eq 'Build') {
         $p=Join-Path $package ($name+$extension)
         @{name=(Split-Path $p -Leaf);sha256=(Hash $p);bytes=(Get-Item -LiteralPath $p).Length}
     })
-    $scripts=@(foreach ($file in 'main.lua','gate.lua','foyer.lua','invitation.lua','flow.lua','battle_plan.lua','buffwheel.lua','buffwheel_data.lua','devtools.lua','branding.lua','paths.lua','compat.lua','leash.lua') { @{name=$file;sha256=(Hash (Join-Path $runtimeStage $file))} })
+    $scripts=@(foreach ($file in 'main.lua','gate.lua','foyer.lua','invitation.lua','flow.lua','battle_plan.lua','buffwheel.lua','buffwheel_data.lua','devtools.lua','branding.lua','paths.lua','compat.lua','leash.lua','game_thread_gate.lua','game_lang.lua','texts.lua','table_texts.lua') { @{name=$file;sha256=(Hash (Join-Path $runtimeStage $file))} })
     @{candidate=(Split-Path $ArtifactRoot -Leaf);game_build=$gameBuild;vanilla_root=$VanillaRoot;package=$name;previous_package=$oldName;files=$files;runtime=$scripts;spec_sha256=(Hash $SpecPath);training_dummy_spec_sha256=(Hash $TrainingDummySpec);builder_sha256=(Hash $builder);retoc_sha256=(Hash $Retoc);archive_paths=$expectedPaths;archive_registered_new_packages=5;archive_chunks=$expectedPaths+1;archive_readback_exact=$true;native_layout_source=$NativeLayoutSource;native_battle_plan_source=$NativeBattlePlanSource;native_server_build_source=$NativeServerBuildSource;arrival_pose_sha256=(Hash $ArrivalPose);native_acceptance='pending'} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $ArtifactRoot 'manifest.json') -Encoding utf8
     'FOYER_BUILT=true'
     return

@@ -14254,11 +14254,11 @@
               "",
               "",
               "",
-              "Nothing",
+              "$level_cmn_sel_no_iya",
               "PV_Mod_JunonColosseum_Guard_0040"
             ],
             "SoundID": "",
-            "TextID": "What do you want?",
+            "TextID": "$CARDG_QST_06_0100_0100_00_vin",
             "Talker": "",
             "ListenerList_Array": [],
             "ListenerTargetPointList_Array": [],

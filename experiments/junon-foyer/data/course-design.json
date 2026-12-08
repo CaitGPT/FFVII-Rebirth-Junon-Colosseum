@@ -37,10 +37,14 @@
     "IT_phenxtal": "Phoenix Down",
     "it_elixir": "Elixir"
   },
+  "_japanese": "Japanese (2026-12-08): the tables keep the English text above, and the Lua shows title_ja and flavor_ja in its place in the colosseum menu when the game's text language is Japanese (texts.lua). title_key, where present, is the game's own name for the rank (an enemy name), fetched in the player's language; title_ja is its fallback. The repeat-clear list is built from the game's materia names ($Item_<id>, with approved_materia name_ja as the fallback) with repeat_clears_ja. Our own Japanese, to be checked by a native speaker.",
+  "repeat_clears_ja": "{flavor}\n２回目以降のクリア報酬：{list}のいずれか。",
   "courses": [
     {
       "title": "Shin'iri",
       "flavor": "新入り: Newcomer. Shinra's toughest fights, drawn fresh for every attempt. Bosses wait in rounds 3, 6 and 9, and two squads of three take turns.",
+      "title_ja": "新入り",
+      "flavor_ja": "神羅が用意した最難関の戦いが、挑戦のたびに新たに選ばれます。第３・６・９戦にはボスが待ち受け、３人組の２チームが交代で戦います。",
       "recommended": "rlvCOL30_GRASA_01",
       "timer": 165,
       "first_clear": "M_COM_004",
@@ -170,6 +174,9 @@
     {
       "title": "Security Officer",
       "flavor": "Rank rule: Rivals: every enemy starts each round with a random Mako infusion. Every earlier rule still applies.",
+      "title_ja": "警備兵",
+      "title_key": "$en_SecuritySoldier_Standard",
+      "flavor_ja": "ランクルール『ライバル』：敵は各バトルの開始時に、ランダムな魔晄注入を１つ受けます。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_JUNOA_03",
       "timer": 167,
       "first_clear": "M_IND_009",
@@ -295,6 +302,9 @@
     {
       "title": "Riot Trooper",
       "flavor": "Rank rule: Rally: whenever an enemy falls, every surviving enemy gains a random Mako infusion. Every earlier rule still applies.",
+      "title_ja": "鎮圧兵",
+      "title_key": "$en_ShieldSoldier_Standard",
+      "flavor_ja": "ランクルール『弔い合戦』：敵が倒れるたびに、残った敵全員がランダムな魔晄注入を１つ受けます。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_CORLA_05",
       "timer": 168,
       "first_clear": "M_SUP_003",
@@ -416,6 +426,9 @@
     {
       "title": "Grenadier",
       "flavor": "Rank rule: Riot rush: enemies are hasted all course. Every earlier rule still applies.",
+      "title_ja": "擲弾兵",
+      "title_key": "$en_GrenadeSoldier_Standard",
+      "flavor_ja": "ランクルール『猛進』：敵はコースの間ずっとヘイスト状態です。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_GONGA_02",
       "timer": 174,
       "first_clear": "M_IND_102",
@@ -545,6 +558,9 @@
     {
       "title": "Elite Security Officer",
       "flavor": "Rank rule: Bloodlust: your fighters are berserk all course, dealing and taking more damage. Every earlier rule still applies.",
+      "title_ja": "上級警備兵",
+      "title_key": "$en_SecuritySoldier_Senior",
+      "flavor_ja": "ランクルール『血の渇き』：味方はコースの間ずっとバーサク状態になり、与えるダメージも受けるダメージも増えます。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_CSMOA_05",
       "timer": 175,
       "first_clear": "M_IND_008",
@@ -670,6 +686,8 @@
     {
       "title": "Elite Riot Officer",
       "flavor": "Rank rule: Hall of mirrors: enemies reflect spells for the first 60 seconds of each round. Every earlier rule still applies.",
+      "title_ja": "上級鎮圧兵",
+      "flavor_ja": "ランクルール『鏡の間』：敵は各バトルの最初の６０秒間、魔法を反射します。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_NIBLS_05",
       "timer": 177,
       "first_clear": "M_IND_103",
@@ -791,6 +809,9 @@
     {
       "title": "Elite Grenadier",
       "flavor": "Rank rule: Twisted weaknesses: enemies absorb the elements they were weak to. Every earlier rule still applies.",
+      "title_ja": "上級擲弾兵",
+      "title_key": "$en_GrenadeSoldier_Senior",
+      "flavor_ja": "ランクルール『ねじれた弱点』：敵は弱点だった属性を吸収します。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_GOLDA_01",
       "timer": 178,
       "first_clear": "M_IND_101",
@@ -920,6 +941,8 @@
     {
       "title": "Rookie Turk",
       "flavor": "Rank rule: Arms race: for every Mako infusion you take, the enemy gains one too for the rest of the course. Every earlier rule still applies.",
+      "title_ja": "新人タークス",
+      "flavor_ja": "ランクルール『軍拡競争』：魔晄注入を１つ受けるたびに、敵もコースの終わりまで１つ受けます。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_JUNOA_06",
       "timer": 180,
       "first_clear": "M_IND_104",
@@ -1041,6 +1064,8 @@
     {
       "title": "Veteran Turk",
       "flavor": "Rank rule: Time trap: every 30 seconds, one of your fighters is stopped. Every earlier rule still applies.",
+      "title_ja": "ベテランタークス",
+      "flavor_ja": "ランクルール『時の罠』：３０秒ごとに、味方の１人がストップ状態になります。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_CORLA_06",
       "timer": 184,
       "first_clear": "M_IND_014",
@@ -1162,6 +1187,8 @@
     {
       "title": "Director of the Turks",
       "flavor": "Rank rule: Short rest: between rounds your fighters recover only 20% HP and 15% MP. Every earlier rule still applies.",
+      "title_ja": "タークス主任",
+      "flavor_ja": "ランクルール『小休止』：バトルの合間に味方が回復するのは、ＨＰの２０％とＭＰの１５％だけです。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_NIBLA_06",
       "timer": 185,
       "first_clear": "M_COM_003",
@@ -1291,6 +1318,8 @@
     {
       "title": "SOLDIER Third Class",
       "flavor": "Rank rule: Slim pickings: only two Mako infusions to choose from. Every earlier rule still applies.",
+      "title_ja": "ソルジャー３ｒｄ",
+      "flavor_ja": "ランクルール『品薄』：選べる魔晄注入は２つだけです。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_GOLDA_21",
       "timer": 187,
       "first_clear": "M_COM_006",
@@ -1412,6 +1441,8 @@
     {
       "title": "SOLDIER Second Class",
       "flavor": "Rank rule: Second wind: every enemy recovers to half health once, the first time it drops below 20% HP. Every earlier rule still applies.",
+      "title_ja": "ソルジャー２ｎｄ",
+      "flavor_ja": "ランクルール『粘り腰』：敵はＨＰが初めて２０％を下回ったとき、一度だけＨＰが半分まで回復します。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_EXTRA_13",
       "timer": 188,
       "first_clear": "M_SUP_103",
@@ -1533,6 +1564,8 @@
     {
       "title": "SOLDIER First Class",
       "flavor": "Rank rule: Darkside: every round your fighters start in Darkside: abilities hit 20% harder but cost 5% HP each. Every earlier rule still applies.",
+      "title_ja": "ソルジャー１ｓｔ",
+      "flavor_ja": "ランクルール『あんこく』：味方は毎バトルあんこく状態で始まります。アビリティの威力が２０％上がりますが、使うたびにＨＰを５％消費します。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_EXTRA_03",
       "timer": 189,
       "first_clear": "M_COM_106",
@@ -1658,6 +1691,8 @@
     {
       "title": "Nandemoya-san",
       "flavor": "なんでも屋さん: Mr. Anything-Shop, the one rank above SOLDIER. Rank rule: Encore: a tenth round with two bosses at once. Every earlier rule still applies.",
+      "title_ja": "なんでも屋さん",
+      "flavor_ja": "ソルジャーのさらに上の、ただひとつのランク。ランクルール『アンコール』：ボス２体と同時に戦う第１０戦が加わります。これまでのランクルールもすべて適用されます。",
       "recommended": "rlvCOL30_EXTRA_01",
       "timer": 190,
       "first_clear": "M_SUP_006",
@@ -1801,7 +1836,8 @@
     },
     "M_COM_005": {
       "name": "Prayer Materia",
-      "max_level": 5
+      "max_level": 5,
+      "name_ja": "いのり"
     },
     "M_COM_006": {
       "name": "ATB Boost Materia",
@@ -1817,7 +1853,8 @@
     },
     "M_COM_107": {
       "name": "Gambler Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ギャンブル"
     },
     "M_IND_001": {
       "name": "HP Up Materia",
@@ -1829,7 +1866,8 @@
     },
     "M_IND_003": {
       "name": "Magic Up Materia",
-      "max_level": 5
+      "max_level": 5,
+      "name_ja": "マジカル"
     },
     "M_IND_004": {
       "name": "Luck Up Materia",
@@ -1849,11 +1887,13 @@
     },
     "M_IND_010": {
       "name": "Steadfast Block Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ガードきょうか"
     },
     "M_IND_011": {
       "name": "Skill Master Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "わざたつじん"
     },
     "M_IND_014": {
       "name": "ATB Assist Materia",
@@ -1861,27 +1901,33 @@
     },
     "M_IND_016": {
       "name": "Provoke Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ちょうはつ"
     },
     "M_IND_105": {
       "name": "Speed Up Materia",
-      "max_level": 5
+      "max_level": 5,
+      "name_ja": "スピード"
     },
     "M_IND_106": {
       "name": "Strength Up Materia",
-      "max_level": 5
+      "max_level": 5,
+      "name_ja": "パワー"
     },
     "M_IND_107": {
       "name": "Spirit Up Materia",
-      "max_level": 5
+      "max_level": 5,
+      "name_ja": "マインド"
     },
     "M_IND_108": {
       "name": "Vitality Up Materia",
-      "max_level": 5
+      "max_level": 5,
+      "name_ja": "フィジカル"
     },
     "M_IND_111": {
       "name": "Precision Defense Focus Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ジャストガードきょうか"
     },
     "M_MAG_001": {
       "name": "Healing Materia",
@@ -1889,31 +1935,38 @@
     },
     "M_MAG_002": {
       "name": "Cleansing Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ちりょう"
     },
     "M_MAG_003": {
       "name": "Revival Materia",
-      "max_level": 2
+      "max_level": 2,
+      "name_ja": "そせい"
     },
     "M_MAG_004": {
       "name": "Fire Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ほのお"
     },
     "M_MAG_005": {
       "name": "Ice Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "れいき"
     },
     "M_MAG_006": {
       "name": "Lightning Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "いかずち"
     },
     "M_MAG_007": {
       "name": "Wind Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "かぜ"
     },
     "M_MAG_008": {
       "name": "Poison Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "どく"
     },
     "M_MAG_009": {
       "name": "Binding Materia",
@@ -1921,7 +1974,8 @@
     },
     "M_MAG_010": {
       "name": "Time Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "じかん"
     },
     "M_MAG_011": {
       "name": "Barrier Materia",
@@ -1929,19 +1983,23 @@
     },
     "M_MAG_012": {
       "name": "Subversion Materia",
-      "max_level": 2
+      "max_level": 2,
+      "name_ja": "しょうめつ"
     },
     "M_MAG_102": {
       "name": "Gravity Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "じゅうりょく"
     },
     "M_MAG_103": {
       "name": "Comet Materia",
-      "max_level": 2
+      "max_level": 2,
+      "name_ja": "いんせき"
     },
     "M_MAG_104": {
       "name": "Empowerment Materia",
-      "max_level": 2
+      "max_level": 2,
+      "name_ja": "こうげきバフ"
     },
     "M_MAG_105": {
       "name": "Fortification Materia",
@@ -1949,51 +2007,63 @@
     },
     "M_MAG_108": {
       "name": "Fire and Ice Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ほのお＆れいき"
     },
     "M_MAG_109": {
       "name": "Lightning and Wind Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "いかずち＆かぜ"
     },
     "M_MAG_110": {
       "name": "Poison and Petrify Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "どく＆せきか"
     },
     "M_MAG_111": {
       "name": "Reraise Materia",
-      "max_level": 1
+      "max_level": 1,
+      "name_ja": "リレイズ"
     },
     "M_SUP_001": {
       "name": "Magnify Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "はんいか"
     },
     "M_SUP_002": {
       "name": "Elemental Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ぞくせい"
     },
     "M_SUP_004": {
       "name": "HP Absorption Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ＨＰきゅうしゅう"
     },
     "M_SUP_005": {
       "name": "MP Absorption Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ＭＰきゅうしゅう"
     },
     "M_SUP_006": {
       "name": "Synergy Materia",
-      "max_level": 1
+      "max_level": 1,
+      "name_ja": "まほうついげき"
     },
     "M_SUP_101": {
       "name": "Magic Focus Materia",
-      "max_level": 5
+      "max_level": 5,
+      "name_ja": "まほうきょうか"
     },
     "M_SUP_102": {
       "name": "Magic Efficiency Materia",
-      "max_level": 3
+      "max_level": 3,
+      "name_ja": "ＭＰセーブ"
     },
     "M_SUP_103": {
       "name": "Swiftcast Materia",
-      "max_level": 5
+      "max_level": 5,
+      "name_ja": "クイックキャスト"
     },
     "M_SUP_104": {
       "name": "Auto-Cast Materia",
@@ -2009,7 +2079,8 @@
     },
     "M_COM_105": {
       "name": "Jump Materia",
-      "max_level": 1
+      "max_level": 1,
+      "name_ja": "ジャンプ"
     },
     "M_IND_104": {
       "name": "Limit Support Materia",
@@ -2017,7 +2088,8 @@
     },
     "M_IND_112": {
       "name": "Synergy Support Materia",
-      "max_level": 1
+      "max_level": 1,
+      "name_ja": "れんけいれんさ"
     },
     "M_SUP_003": {
       "name": "Warding Materia",
@@ -2029,7 +2101,8 @@
     },
     "M_COM_101": {
       "name": "Morph Materia",
-      "max_level": 1
+      "max_level": 1,
+      "name_ja": "へんか"
     },
     "M_IND_103": {
       "name": "VIT⇔SPR Materia",
@@ -2041,11 +2114,13 @@
     },
     "M_COM_104": {
       "name": "Limit Siphon Materia",
-      "max_level": 1
+      "max_level": 1,
+      "name_ja": "リミットユニオン"
     },
     "M_COM_001": {
       "name": "Steal Materia",
-      "max_level": 2
+      "max_level": 2,
+      "name_ja": "ぬすむ"
     }
   },
   "_rewards": "Owner's final table, 2026-11-10: rewards are themed to their course names. The first clear grants first_clear once; every later clear draws one pool entry by weight (per mille, equal shares). Every reward is a materia at its maximum level (max_level is the game's Materia LvMax; names from its text). Every materia on owner_materia must stay winnable from some course; the board shows one reward, so each course's text lists its repeat-clear materia (added by tools/apply_course_design.py).",

@@ -31,6 +31,9 @@ Videos: [the mod](https://www.youtube.com/watch?v=a3EVJoSZH5w) and [how we built
 - **Two teams.** Pick six party members. Two teams of three take turns, round by round.
 - **Maxed materia rewards.** The first clear of a course gives its listed materia; later clears give one of up to
   four at random. Each course's description lists them.
+- **Japanese.** With the game's text language set to Japanese (Options > Language Text & Audio), the course menu,
+  the Mako infusion window, the guards' choice, the Invitation, the place's name and the mod's messages are in
+  Japanese. Status, accessory, materia and enemy names are the game's own. Other languages show English.
 
 ## Requirements
 
@@ -165,6 +168,7 @@ Other mods that replace any of the tables listed in [How it works](docs/HOW-IT-W
   or Regen and Toxic, for example). This is the game's own rule.
 - **Game updates.** A game update can change the code the native helper relies on. The helper then switches itself
   off instead of guessing, and courses will not start until we update the mod.
+- **Some English in Japanese.** The Windows message the helper shows if it switches itself off is in English.
 - Don't use UE4SS hot reload (Ctrl+R): it crashes this game.
 
 ## Build from source

@@ -535,7 +535,10 @@ local function explain_missing(pawn)
     local text=compat.courses_message()
     print('[JunonColosseum] board closed: '..text..'\n')
     local menu=StaticFindObject('/Script/EndGame.Default__EndMenuAPI')
-    if valid(menu) then pcall(function() menu:ShowMessageWindow(pawn,text,{'OK'},2) end) end
+    local ok_word='OK'
+    local has_texts,texts=pcall(require,'texts')
+    if has_texts and texts then ok_word=texts.t('ok') end -- the game's own OK in the player's language
+    if valid(menu) then pcall(function() menu:ShowMessageWindow(pawn,text,{ok_word},2) end) end
 end
 -- Opt-in (junon-positions.on in the dev.txt telemetry folder): every 2 s in
 -- battle, append each character's distance from the arena floor's centre to

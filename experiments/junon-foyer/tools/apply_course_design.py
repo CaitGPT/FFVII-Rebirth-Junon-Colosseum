@@ -269,7 +269,9 @@ def generate(spec, design, round_data, buffs, rewards_enabled=True, combined_mod
     apply_buff_wheel.add_carriers(result, buffs, apply_difficulty.rule_carriers(design))
     darkside = json.loads(DARKSIDE.read_text(encoding='utf-8'))
     buff_lua = apply_buff_wheel.lua(buffs,
-                                    apply_difficulty.lua_courses(design, round_data, shipped_rounds(design)) + combined_lua
+                                    apply_difficulty.lua_courses(design, round_data, shipped_rounds(design),
+                                                                 [flavor(c, design) for c in design['courses']])
+                                    + combined_lua
                                     + extract_darkside_abilities.lua_lines(darkside),
                                     [c.get('bosses', []) for c in design['courses']])
     return result, buff_lua
