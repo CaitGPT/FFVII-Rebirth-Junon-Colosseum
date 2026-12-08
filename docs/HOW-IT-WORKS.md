@@ -248,6 +248,32 @@ harness's own work took more of it. The searches that are left, as the game log 
 Our whole-game search check (`check_whole_game_searches.py`) finds none outside these
 reasoned places.
 
+## Text and languages
+
+- The mod's own text follows the game's text language. `texts.lua` holds it and uses `game_lang.lua` (copied
+  unchanged from FFVII-Modding's mod skill), which asks the game for a word only Japanese answers in Japanese. Only
+  Japanese is translated; any other language shows English.
+- Game words (statuses, accessories, materia, five Shinra ranks, the OK button) are read from the game's own text by
+  key; our own Japanese is in `data/buffs.json` (`ja`, `name_key`, `name_ja`) and `data/course-design.json`
+  (`title_ja`, `title_key`, `flavor_ja`, `repeat_clears_ja`, `approved_materia[].name_ja`), and the generators
+  write it into `buffwheel_data.lua` as UTF-8.
+- The archive's `Colosseum` tables hold English, and an archive holds one language. Rather than a second archive,
+  `branding.lua` swaps the Japanese course names into the colosseum menu's rows (`OnCourseMenuSetupItem`) and the
+  info panel's title and text (`OnCourseMenuSelectedIndexChanged`), as Simulator Upgrade does. Only text that is
+  exactly ours is replaced. In English nothing is read or set.
+- Infusion labels are cut to the window's 48 columns by width (a Japanese character is two), never in the middle
+  of a character.
+- Our other tables' words that the game shows itself. The guards' question and their "No." are the game's own
+  Resident keys in `PlannerEvent` (`$CARDG_QST_06_0100_0100_00_vin` "Need something?", `$level_cmn_sel_no_iya` "No."),
+  so every language has them; the pak's other tables are unchanged. "Show Colosseum Invitation", the leave prompt,
+  the Invitation's name and description and the map name stay English in the tables, and `table_texts.lua` gives
+  them Japanese on the game's own widgets as they are shown: the dialogue wheel (`EndMenuDirectionalSelector`),
+  message windows and the area map's info window (from `branding.lua`'s hooks on every End menu's
+  `AddToViewportEx`/`PlayAnimationEx`), and the item menu (`OnItemMenuSetupItem`, `OnItemMenuIndexChanged` and its
+  `Detail` panel). No searches; only the widget a hook hands over is walked. The game's text tables are not
+  replaced (other mods replace them too).
+- Still English in Japanese: the native helper's Windows messages.
+
 ## Limits
 
 - Rarely, the game stops on a black "Get Ready" or loading screen and never continues. We have seen it in the game's

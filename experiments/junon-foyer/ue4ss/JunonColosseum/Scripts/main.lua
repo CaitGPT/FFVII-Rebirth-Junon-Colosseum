@@ -74,11 +74,15 @@ local function wheel()
     end)
     if not ok then wheel_error=tostring(err) end -- stop the wheel, keep the gate
 end
+local texts = require('texts')
+local table_texts = require('table_texts')
 local function tick()
     wheel()
+    pcall(texts.japanese) -- the game's text language, asked here once it answers (table_texts.lua only reads it)
     devtools.tick()
     pcall(branding.tick)
     local pawn = helpers.GetPlayer()
+    pcall(table_texts.tick, pawn) -- the area map's label, in Japanese only
     if not valid(pawn) then
         -- The controller has no field pawn during native colosseum battles.
         -- Hide cached props anyway, but never call battle APIs from the title.
@@ -167,6 +171,7 @@ end
 -- per-frame object scans.
 game_thread.start(function(line) print('[JunonColosseum] '..line..'\n') end)
 pcall(branding.register) -- before any colosseum menu exists
+pcall(table_texts.register) -- the item menu's Invitation in Japanese
 pcall(buffwheel.start_poll) -- Darkside's HP cost: a 200 ms ability read, armed only in its rounds
 LoopAsync(1000,function()
     if halted then return true end

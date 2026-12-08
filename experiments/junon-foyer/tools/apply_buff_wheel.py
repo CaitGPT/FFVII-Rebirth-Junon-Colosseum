@@ -22,11 +22,55 @@ Götterdämmerung" as the game's own UI spells it. The emitter writes them as ra
 UTF-8 in buffwheel_data.lua (valid in a Lua source), and UE4SS passes Lua strings
 to the game as UTF-8. Check the ö and ä visually in game: the message window's
 font has to show them.
+
+Japanese (2026-12-08): 'ja' is the label in Japanese, shown when the game's text
+language is Japanese (texts.lua); English players see 'label' as before. '{name}'
+in it takes the game's own word for 'name_key' (a status, accessory or materia
+name, fetched in the player's language), with 'name_ja' (the game's Japanese word)
+as the fallback. prompt_ja, refuse_ja and tier_labels_ja are the window's other
+words. Our own Japanese, to be checked by a native speaker.
 """
 import json
 import re
 
-LABEL_MAX = 48  # characters (not bytes), tier prefix included (the window is narrow)
+LABEL_MAX = 48  # columns, tier prefix included (the window is narrow); a full-width character counts 2
+
+
+def wide(c):
+    """Drawn two columns wide (CJK, kana, hangul, full-width forms): game_lang.lua's ranges."""
+    cp = ord(c)
+    return cp >= 0x1100 and (cp <= 0x115F or 0x2E80 <= cp <= 0xA4CF or 0xAC00 <= cp <= 0xD7A3
+                             or 0xF900 <= cp <= 0xFAFF or 0xFE30 <= cp <= 0xFE4F or 0xFF00 <= cp <= 0xFF60
+                             or 0xFFE0 <= cp <= 0xFFE6)
+
+
+def width(text):
+    """Width in Latin columns, as game_lang.width counts it."""
+    return sum(2 if wide(c) else 1 for c in text)
+
+
+def lua_str(x):
+    """A Lua string literal: JSON's, written as raw UTF-8. A JSON \\u escape (a control character) is no Lua escape
+    (Lua 5.4 reads only \\u{XXXX}), so text that needs one is refused."""
+    s = json.dumps(x, ensure_ascii=False)
+    if '\\u' in s:
+        raise ValueError(f'{x!r}: a control character a Lua string would not keep')
+    return s
+
+
+def printable(text):
+    """Printable UTF-8 text on one line (any script: the game's fonts draw Japanese too)."""
+    return isinstance(text, str) and all(c.isprintable() for c in text)
+
+
+def fill(template, values):
+    """game_lang.fill: '{name}' takes values['name']."""
+    return re.sub(r'\{(\w+)\}', lambda m: str(values.get(m.group(1), m.group(0))), template)
+
+
+def ja_label(design, b):
+    """The Japanese option text with its tier label, the name filled with its fallback (name_ja)."""
+    return design['tier_labels_ja'][b['tier']] + fill(b['ja'], {'name': b.get('name_ja', '')})
 # Owner 2026-11-13: an infusion that only counts from the next round says so. Materia carriers
 # reach the fighters through the game's parameter rebuild, which the helper runs between rounds,
 # so they are marked next_round: their option text gets this note and buffwheel.lua never offers
@@ -92,6 +136,11 @@ def validate(design, boss_rounds=()):
             raise ValueError(f'{table}: whole, non-negative weights with a positive total')
     if set(design['tier_labels']) != set(tiers):
         raise ValueError('tier_labels must name every tier')
+    if any('ja' in b for b in design['buffs']) or 'tier_labels_ja' in design:
+        if set(design.get('tier_labels_ja', {})) != set(tiers):
+            raise ValueError('tier_labels_ja must name every tier')
+        if not all(printable(design.get(k)) and design.get(k) for k in ('prompt_ja', 'refuse', 'refuse_ja')):
+            raise ValueError('the Japanese window needs prompt_ja, refuse and refuse_ja')
     for b in design['buffs']:
         if b['target'] not in ('party', 'enemies') or not b['label']:
             raise ValueError(f"{b['id']}: target party|enemies and a label")
@@ -113,11 +162,21 @@ def validate(design, boss_rounds=()):
         if b.get('next_round') not in (None, True) or (b.get('next_round') and 'accessory' not in b):
             raise ValueError(f"{b['id']}: next_round is true, and only on an accessory infusion")
         label = design['tier_labels'][b['tier']] + option_label(b)
-        # Latin-1 only (the game's font); printable, so json.dumps never writes a \u escape Lua can't read.
-        if not all(ord(c) < 256 and c.isprintable() for c in label):
-            raise ValueError(f"{b['id']}: label in printable Latin-1 (the game's font)")
-        if 'accessory' in b and len(label) > LABEL_MAX:
-            raise ValueError(f"{b['id']}: accessory label of at most {LABEL_MAX} characters with its tier")
+        # Printable UTF-8 (2026-12-08: was Latin-1 only, which refused Japanese); lua_str refuses the rest.
+        if not printable(label):
+            raise ValueError(f"{b['id']}: label in printable text, one line")
+        if 'accessory' in b and width(label) > LABEL_MAX:
+            raise ValueError(f"{b['id']}: accessory label of at most {LABEL_MAX} columns with its tier")
+        if 'ja' in b:
+            if not printable(b['ja']) or ('{name}' in b['ja']) != ('name_ja' in b):
+                raise ValueError(f"{b['id']}: ja is printable text, with '{{name}}' exactly when name_ja is given")
+            if ('name_key' in b) != ('name_ja' in b) or not printable(b.get('name_ja', '')) \
+                    or not re.fullmatch(r'(\$\w+)?', b.get('name_key', '')):
+                raise ValueError(f"{b['id']}: name_key (a game text key, $...) and name_ja (its Japanese) go together")
+            if not printable(ja_label(design, b)) or width(ja_label(design, b)) > LABEL_MAX:
+                raise ValueError(f"{b['id']}: Japanese label of at most {LABEL_MAX} columns with its tier")
+        elif 'name_key' in b or 'name_ja' in b:
+            raise ValueError(f"{b['id']}: name_key and name_ja fill ja's '{{name}}'")
         if b.get('action') not in (None, *ACTIONS):
             raise ValueError(f"{b['id']}: unknown action")
         if b.get('time') not in (None, 'short'):
@@ -170,19 +229,27 @@ def lua(design, course_lines=(), boss_rounds=()):
     difficulty table (apply_difficulty.lua_courses) and boss_rounds each
     course's boss rounds (course-design.json 'bosses', in course order)."""
     validate(design, boss_rounds)
-    # A JSON string of printable Latin-1, written as raw UTF-8, is a valid Lua string.
-    def s(x): return json.dumps(x, ensure_ascii=False)
+    # Printable text, written as raw UTF-8, is a valid Lua string (lua_str refuses the rest).
+    s = lua_str
 
     def weights(table):
         return '{' + ', '.join(f'[{s(t)}] = {w}' for t, w in design[table].items()) + '}'
+
+    def labels(table):
+        return '{' + ', '.join(f'[{s(t)}] = {s(x)}' for t, x in design[table].items()) + '}'
     lines = ['-- Generated from data/buffs.json by tools/apply_course_design.py; do not edit.',
              'return {', f"  per_offer = {design['per_offer']},", f"  prompt = {s(design['prompt'])},",
              f"  tiers = {{{', '.join(s(t) for t in design['tier_weights'])}}},",
              f"  tier_weights = {weights('tier_weights')},",
              f"  after_boss = {weights('after_boss_weights')},",
-             '  tier_labels = {' + ', '.join(f'[{s(t)}] = {s(x)}' for t, x in design['tier_labels'].items()) + '},',
-             '  boss_rounds = {' + ', '.join('{' + ', '.join(str(r) for r in rounds) + '}' for rounds in boss_rounds) + '},',
-             '  buffs = {']
+             f"  tier_labels = {labels('tier_labels')},"]
+    if 'tier_labels_ja' in design:
+        # The window's words in Japanese (texts.lua shows them when the game's text is Japanese).
+        lines += [f"  refuse = {s(design['refuse'])},",
+                  f"  ja = {{prompt = {s(design['prompt_ja'])}, refuse = {s(design['refuse_ja'])}, "
+                  f"tier_labels = {labels('tier_labels_ja')}}},"]
+    lines += ['  boss_rounds = {' + ', '.join('{' + ', '.join(str(r) for r in rounds) + '}' for rounds in boss_rounds) + '},',
+              '  buffs = {']
     for b in design['buffs']:
         statuses = ', '.join(s(x) for x in b.get('statuses', []))
         extra = ''
@@ -193,6 +260,8 @@ def lua(design, course_lines=(), boss_rounds=()):
         if b.get('action'): extra += f", action = {s(b['action'])}"
         if b.get('accessory'): extra += f", accessory = {s(b['accessory'])}"
         if b.get('next_round'): extra += ', next_round = true'
+        if b.get('ja'): extra += f", ja = {s(b['ja'])}"
+        if b.get('name_key'): extra += f", name_key = {s(b['name_key'])}, name_ja = {s(b['name_ja'])}"
         lines.append(f"    {{id = {s(b['id'])}, tier = {s(b['tier'])}, label = {s(option_label(b))}, target = {s(b['target'])}, statuses = {{{statuses}}}{extra}}},")
     lines += ['  },', *course_lines, '}', '']
     return '\n'.join(lines)

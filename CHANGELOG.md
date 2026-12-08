@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.6: Japanese
+
+- Japanese: the mod's text follows the game's text language (Options > Language Text & Audio). In Japanese, the
+  colosseum menu's title and its course names and descriptions, the Mako infusion window, the message about
+  missing courses, the Junon guards' choice, the Junon Colosseum Invitation's name and description, and the place's
+  name on the area map are in Japanese. Status, accessory, materia and enemy names are the game's own words. Other
+  languages show English as before.
+- The Junon guards now ask in the game's own words, in every language: "Need something?", answered "Show Colosseum
+  Invitation" or "No." (before: "What do you want?" and "Nothing").
+- Still in English in Japanese: the Windows message the native helper shows if it switches itself off.
+
 ## 1.2.5: fewer searches of the whole game
 
 - Some of the mod's lookups searched every object in the game, which holds up the game's main thread for about a

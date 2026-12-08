@@ -78,7 +78,9 @@ end
 -- the other UE4SS build, End/Binaries/Win64/Mods.
 M.CONFLICTS = {
     {file = 'SimulatorUpgrade_9200_P.utoc', mod = 'Simulator Upgrade',
-     fix = 'install its JunonCompat files (SimulatorUpgrade_JunonCompat_9200_P) instead of SimulatorUpgrade_9200_P.'},
+     fix = 'install its JunonCompat files (SimulatorUpgrade_JunonCompat_9200_P) instead of SimulatorUpgrade_9200_P.',
+     -- the fix in the player's language: texts.lua's word
+     word = 'fix_simulator_upgrade'},
 }
 function M.conflict()
     for _, up in ipairs({'../../../../../Content/Paks/~mods/', '../../../../Content/Paks/~mods/'}) do
@@ -89,9 +91,15 @@ function M.conflict()
     end
     return nil
 end
+-- In the game's text language (texts.lua; English exactly as below). Called on the game thread (foyer.lua's tick).
 function M.courses_message()
-    local text = "Junon Colosseum's courses are missing from the game's Colosseum table: another mod's archive replaces it and loads after ours."
     local c = M.conflict()
+    local ok, texts = pcall(require, 'texts')
+    if ok and texts then
+        local ok2, text = pcall(texts.courses_message, c)
+        if ok2 and type(text) == 'string' then return text end
+    end
+    local text = "Junon Colosseum's courses are missing from the game's Colosseum table: another mod's archive replaces it and loads after ours."
     if c then return text..' For '..c.mod..', '..c.fix end
     return text..' Install that mod\'s Junon Colosseum version if it has one.'
 end

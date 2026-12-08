@@ -1,4 +1,6 @@
 local paths = require('paths')
+local texts = require('texts')
+local table_texts = require('table_texts') -- our tables' words on the game's own widgets, in Japanese
 -- Junon Colosseum branding on the colosseum menus (owner 2026-11-09: no
 -- Musclehead branding; our own title and palette).
 -- Live facts (widget dump 2026-11-09): every colosseum menu is one widget,
@@ -12,7 +14,7 @@ local paths = require('paths')
 -- UE4SS pitfall: a failed member lookup leaks the Lua C stack even in pcall, so
 -- members are touched only on widgets whose class is checked first.
 local M = {}
-local TITLE = 'JUNON COLOSSEUM'
+local TITLE = 'JUNON COLOSSEUM' -- English; texts.lua has it in the player's language
 -- Palette from the Junon arena itself (owner 2026-11-09): dark teal-green steel
 -- walls, red-and-white hazard stripes, stencilled codes ("ACY-312"), red "B" and
 -- green "A" sector boards.
@@ -138,11 +140,42 @@ end
 local function brand(entry)
     local t = entry.targets
     for _, w in ipairs(t.title_panel) do if valid(w) then w:SetVisibility(4) end end   -- SelfHitTestInvisible
-    for _, w in ipairs(t.title_text) do if valid(w) then w:SetText(TITLE) end end
+    if #t.title_text > 0 then
+        local title = texts.t('menu_title') -- TITLE in English
+        for _, w in ipairs(t.title_text) do if valid(w) then w:SetText(title) end end
+    end
     for _, w in ipairs(t.hide) do if valid(w) then w:SetVisibility(1) end end          -- Collapsed
     for _, w in ipairs(t.sets) do if valid(w) then w:SetSelectedIndex(THEME) end end
     for _, w in ipairs(t.tint) do if valid(w) then w:SetColorAndOpacity(STEEL) end end
     for _, w in ipairs(t.bills) do if valid(w) then w:SetColorAndOpacity(SKY) end end
+end
+-- Japanese (2026-12-08): our tables hold the course titles and texts in English (a table holds one language), so in
+-- Japanese the text blocks showing them are given the Japanese (texts.lua). Rows and the menu's other text blocks
+-- here, as they are walked; the info panel's title and text in localize_info, after each of the menu's own calls.
+-- In English nothing is read or changed.
+local function localize_texts(t)
+    if not texts.japanese() then return end
+    for _, list in pairs(t.named) do
+        for _, w in ipairs(list) do
+            if valid(w) and is(w, 'text') then texts.localize(w) end
+        end
+    end
+end
+-- The course list's info panel (InfoWindow: Txt_CourseTitle, Txt_Info; native members of UEndColosseumMenu and
+-- UEndColosseumInfoWindow in the header dump), which the game fills when the highlight moves (Simulator Upgrade 1.0.4
+-- replaces its own course's text there the same way, proven in the game in Japanese). Only on the course menu: the
+-- result screen has no such members, and a failed member lookup leaks the Lua C stack even in pcall (see the top);
+-- so no Blueprint-only member is named here (the menu's other text blocks are reached by the walk instead).
+local course_menu_class = nil
+local function localize_info(menu)
+    if not texts.japanese() or not valid(menu) then return end
+    course_menu_class = course_menu_class or StaticFindObject('/Script/EndGame.EndColosseumMenu')
+    if not valid(course_menu_class) or not menu:IsA(course_menu_class) then return end
+    local info = menu.InfoWindow
+    if valid(info) then
+        texts.localize(info.Txt_CourseTitle)
+        texts.localize(info.Txt_Info)
+    end
 end
 -- Development only: junon-style.txt in the dev.txt telemetry folder restyles the
 -- open menu without a restart (read each time a menu opens). One rule per line:
@@ -372,6 +405,7 @@ local function show(entry, light)
             end
         end)
         if style then pcall(apply_style, entry.targets, true) end
+        pcall(localize_info, entry.widget)
         return
     end
     if not entry.open then
@@ -395,6 +429,8 @@ local function show(entry, light)
     local ok, err = pcall(brand, entry)
     if ok and style then pcall(apply_style, entry.targets) end
     if not ok and not entry.failed then entry.failed = true; log('brand_failed\t'..tostring(err)) end
+    pcall(localize_texts, entry.targets)
+    pcall(localize_info, entry.widget)
 end
 local function show_all(light)
     for key, entry in pairs(menus) do
@@ -453,6 +489,7 @@ local function style_row(menu, item)
     walk(rt, item, 1)
     brand({targets = rt})
     apply_style(rt)
+    pcall(localize_texts, rt) -- the row's course title, filled by the game before this post-hook
     local t = entry.targets
     t.rows = t.rows or new_targets()
     t.rows.seen = t.rows.seen or {}
@@ -508,6 +545,7 @@ function M.register()
                             ['/Script/EndGame.EndUserWidget:PlayAnimationEx'] = true}) do
         local row = fn:find(':OnCourseMenuSetupItem$') ~= nil
         local ok, err = pcall(RegisterHook, fn, function() end, function(self, item)
+            if not row then pcall(table_texts.on_widget, self:get()) end -- a dialogue wheel or message window
             pcall(on_menu, self:get(), light)
             if row and item then pcall(function() style_row(self:get(), item:get()) end) end
         end)

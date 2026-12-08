@@ -16,6 +16,7 @@ local paths = require('paths')
 -- Cheap calls only: one enemy count per second during our battles; one object
 -- scan when more enemies appear or a boon is picked.
 local data = require('buffwheel_data')
+local texts = require('texts')    -- the window's words in the game's text language
 local leash = require('leash')   -- keeps enemies inside the ring
 local M = {}
 local ARENA = {X=-123780, Y=28675}
@@ -463,8 +464,8 @@ function menu_course()  -- the local declared above write_infusions
     local ok, branding = pcall(require, 'branding')
     local pick = ok and branding.selected_course and branding.selected_course()
     if not pick or os.time() - pick.at > 1800 then return nil end
-    for c, info in ipairs(data.courses) do if info.title == pick.title then return c end end
-    return nil
+    -- The title as the table ships it (English), or as shown in the player's language (texts.lua).
+    return texts.course_by_title(pick.title)
 end
 -- Which course is running. The helper names the current round's territory; the
 -- run's draw maps it to a course. Without the helper the enemies decide: a course
@@ -717,8 +718,8 @@ local function pause(on, context)
     log((on and 'pause' or 'unpause')..'\t'..tostring(ok)..'\t'..tostring(err))
 end
 -- Owner 2026-11-10: like other roguelites, a boon can be refused (useful under
--- Arms race, where every pick also arms the enemy). Always the last option.
-local SKIP = 'Refuse the infusion'
+-- Arms race, where every pick also arms the enemy). Always the last option
+-- (data.refuse, 'Refuse the infusion'; texts.refuse in the player's language).
 -- A boss round of the course in play (course-design.json 'bosses'); before the
 -- course is known, a round every course has as a boss round.
 local function boss_round(r)
@@ -731,16 +732,18 @@ local function boss_round(r)
     for c = 1, #lists do if not listed(lists[c]) then return false end end
     return #lists > 0
 end
--- The option text: the tier's label ("Rare: ", "Epic: ") and the infusion's.
-local function label(b) return ((data.tier_labels or {})[b.tier] or '')..b.label end
+-- The option text: the tier's label ("Rare: ", "Epic: ") and the infusion's, in the
+-- game's text language (texts.lua; English exactly as before).
+local function label(b) return texts.infusion_label(b) end
 local function open_window(menu, api)
     local after_boss = round > 1 and boss_round(round - 1)
     offered = draw((course and data.courses[course].offer_size) or data.per_offer, after_boss)
     local labels = {}
     for i, b in ipairs(offered) do labels[i] = label(b) end
-    labels[#labels+1] = SKIP
+    labels[#labels+1] = texts.refuse()
     local context = api:GetPartyLeader()
-    local ok, w = pcall(function() return menu:ShowMessageWindow(context, data.prompt, labels, PAUSE_MENU) end)
+    local prompt = texts.prompt()
+    local ok, w = pcall(function() return menu:ShowMessageWindow(context, prompt, labels, PAUSE_MENU) end)
     window = ok and valid(w) and w or nil
     log('offer\t'..round..'\t'..table.concat(labels, ' | ')..'\t'..tostring(window ~= nil)..(after_boss and '\tafter_boss' or ''))
     if window then pause(true, context); window_at = os.time() end

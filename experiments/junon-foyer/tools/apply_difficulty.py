@@ -224,12 +224,50 @@ def spec_names(design, round_data):
     return {k: v for k, v in charas.items() if k != v}, models
 
 
-def lua_courses(design, round_data, shipped=None):
+# Japanese course text (title_ja/flavor_ja, course-design.json) at most this wide, in columns with a full-width
+# character counting 2: the info panel shows Simulator Upgrade's 251-character English course text.
+COURSE_TEXT_MAX = 250
+
+
+def ja_course_text(design, course):
+    """A course's Japanese text with its repeat-clear list, the materia names filled with their fallbacks (name_ja);
+    texts.lua builds the same from the game's own names."""
+    names = [design['approved_materia'][m]['name_ja'] for m, _ in course['pool']]
+    return apply_buff_wheel.fill(design['repeat_clears_ja'], {'flavor': course['flavor_ja'], 'list': '、'.join(names)})
+
+
+def check_japanese(design):
+    """Every course has its Japanese title and text, or none has (then the menu stays English in Japanese)."""
+    have = [('title_ja' in c) or ('flavor_ja' in c) for c in design['courses']]
+    if not any(have):
+        return False
+    printable = apply_buff_wheel.printable
+    template = design.get('repeat_clears_ja')
+    if not (isinstance(template, str) and '{flavor}' in template and '{list}' in template
+            and all(printable(line) for line in template.split('\n'))):
+        raise ValueError('repeat_clears_ja: printable lines with {flavor} and {list}')
+    for course in design['courses']:
+        if not (printable(course.get('title_ja')) and course['title_ja'] and printable(course.get('flavor_ja'))):
+            raise ValueError(f"{course['title']}: title_ja and flavor_ja, printable, on every course")
+        if 'title_key' in course and not str(course['title_key']).startswith('$'):
+            raise ValueError(f"{course['title']}: title_key is a game text key ($...)")
+        for m, _ in course['pool']:
+            if not printable(design['approved_materia'][m].get('name_ja')):
+                raise ValueError(f"{course['title']}: {m} has no name_ja (its name in Japanese)")
+        if apply_buff_wheel.width(ja_course_text(design, course).replace('\n', '')) > COURSE_TEXT_MAX:
+            raise ValueError(f"{course['title']}: Japanese course text wider than {COURSE_TEXT_MAX} columns")
+    return True
+
+
+def lua_courses(design, round_data, shipped=None, texts=None):
     """Lua source for the per-course table in buffwheel_data.lua. shipped: each
     course's round list as the table ships it (apply_course_design.shipped_rounds);
-    the Lua names it to the native helper, which finds the list by it."""
-    import json
-    s = json.dumps
+    the Lua names it to the native helper, which finds the list by it. texts: each
+    course's text as the table ships it (apply_course_design.flavor), which
+    texts.lua finds in the menu and replaces in Japanese (with the Japanese fields)."""
+    # Raw UTF-8: a JSON \uXXXX escape is not a Lua 5.4 escape (Japanese titles broke the file that way).
+    s = apply_buff_wheel.lua_str
+    japanese = check_japanese(design)
     lines = ['  courses = {']
 
     def recovery(rule):
@@ -241,6 +279,12 @@ def lua_courses(design, round_data, shipped=None):
         lines.append(f"    {{title = {s(course['title'])}, spec = {str(rules['spec']).lower()}, "
                      f"enemy_boons = {rules['enemy_boons']}, enemy_status = {{{status}}}, "
                      f"party_recovery = {recovery(rules['party_recovery'])}, offer_size = {rules['offer_size'] or 'nil'}, hp = {rules['hp']},")
+        if texts:
+            lines.append(f"      text = {s(texts[number - 1])},")
+        if japanese:
+            key = f"title_key = {s(course['title_key'])}, " if course.get('title_key') else ''
+            lines.append(f"      title_ja = {s(course['title_ja'])}, {key}flavor_ja = {s(course['flavor_ja'])},")
+            lines.append(f"      repeat_clears = {{{', '.join(s(m) for m, _ in course['pool'])}}},")
         clone = clone_courses(design).get(number)
         def timed(rule):
             return f"{{status = {s(rule['status'])}, seconds = {rule['seconds']}}}" if rule else 'nil'
@@ -256,6 +300,14 @@ def lua_courses(design, round_data, shipped=None):
         lines.append(f"      shipped = {{{', '.join(s(r) for r in ships)}}},")
         lines.append(f"      row = {s(f'COL30_JUNON_{number:02}_Free_Col')}, clone = {s(f'JC{clone:02}') if clone else 'nil'}, slots = {{{slots}}}}},")
     lines.append('  },')
+    if japanese:
+        # The repeat-clear list in Japanese: the game's materia names ($Item_<id>), these as the fallback.
+        pool = sorted({m for c in design['courses'] for m, _ in c['pool']})
+        lines.append(f"  repeat_clears_ja = {s(design['repeat_clears_ja'])},")
+        lines.append('  materia_ja = {')
+        for m in pool:
+            lines.append(f"    [{s(m)}] = {s(design['approved_materia'][m]['name_ja'])},")
+        lines.append('  },')
     used = sorted({r for c in design['courses'] for slot in c['slots'] for r in slot})
     lines.append('  round_specs = {')
     for r in used:

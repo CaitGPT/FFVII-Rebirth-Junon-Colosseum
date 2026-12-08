@@ -28,6 +28,10 @@ WHAT IT ADDS
   materia; repeat clears give one of up to four, at random. Each course's
   description lists the materia it can give.
 - A Junon-branded course menu and result screen.
+- Japanese: with the game's text set to Japanese (Options > Language Text
+  & Audio), the course menu, the infusion window, the guards' choice, the
+  Invitation and the place's name are in Japanese. Other languages show
+  English.
 
 REQUIREMENTS
 - FINAL FANTASY VII REBIRTH for PC, game version 1.005 (the current version
@@ -101,6 +105,8 @@ KNOWN ISSUES
 - A game update can change the code the mod's helper relies on. The helper
   then turns itself off instead of guessing, and courses will not start
   until we update the mod.
+- In Japanese, the Windows message the helper shows if it turns itself
+  off is in English.
 - Don't use UE4SS hot reload (Ctrl+R): it crashes this game.
 
 SOURCE AND LICENCE
