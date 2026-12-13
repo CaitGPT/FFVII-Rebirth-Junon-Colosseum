@@ -151,6 +151,8 @@ Junon Colosseum works alongside our [Training Dummy](https://github.com/CaitGPT/
 - [No Popups](https://github.com/CaitGPT/FFVII-Rebirth-No-Popups): use its "with Junon Colosseum" version.
 
 Other mods that replace any of the tables listed in [How it works](docs/HOW-IT-WORKS.md#tables) will conflict.
+This includes [Zack and Sephiroth Combat Fix](https://www.nexusmods.com/finalfantasy7rebirth/mods/658): with both
+installed, the game crashes at start-up, because both replace some of the same tables. Use one or the other for now.
 
 ## Known issues
 
