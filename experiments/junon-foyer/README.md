@@ -21,6 +21,7 @@ For what the mod does, see the [README](../../README.md). For how the parts fit 
 | `tools/` | Generators (`apply_course_design.py`, `make_round_pools.py`, `make_combined_rounds.py`, ...) and the extractors that read the game's tables |
 | `tools/DataBuilder/` | Our DataObject table reader and writer, and the level, texture and container packers (C#, .NET 8) |
 | `ue4ss/JunonColosseum/Scripts/` | The Lua runtime. `buffwheel_data.lua` is generated. `devtools.lua` is for development and never ships |
+| `data/memory-rows.json` | The rows the helper adds to loaded tables (the Invitation), instead of the archive |
 | `native/` | The native helper `main.dll` (C++, UE4SS 3.0.1 C++ API) |
 | `tests/` | Offline tests of the Lua and the generators |
 | `Build-Foyer.ps1`, `Build-Release.ps1`, `Build-NativeIdentity.ps1` | The archive build, the release zip and the helper build |
@@ -57,12 +58,14 @@ otherwise.
   archive.
 - UnrealReZen. The build takes only its empty `.pak` stub.
 - Your own exports from the game:
-  - raw `.uasset` exports (FModel) of every table named in `data/junon-arena.json` and in Training Dummy's spec,
+  - raw `.uasset` exports (FModel) of every table named in `data/junon-arena.json`, `data/memory-rows.json` and in Training Dummy's spec,
     under `End/Content/DataObject/...`;
   - raw zen packages (`retoc get`) of `1300-JUNOA_LevelPlan_MapPoint_Resident`,
     `2360-UNDRS_BattlePlan_Resident`, `2360-UNDRS_BattlePlan_Resident_ServerBuild` and the Gold Saucer menu
     backdrop `U_Com_GoldSaucerArena_Bg1`. The builder checks each against the SHA-256 in the matching
     `data/*-store.json` and refuses a different file.
+- A record for every table the archive replaces, in `data/epic-1.005/table-store.json`. The build names a table that has
+  none; `tools/read_store_records.py` reads it from the game's archives.
 - Training Dummy's spec, `data/training-dummy.json` from
   [FFVII-Rebirth-Training-Dummy](https://github.com/CaitGPT/FFVII-Rebirth-Training-Dummy). Our archive carries its
   rows, so one package works with or without that mod.

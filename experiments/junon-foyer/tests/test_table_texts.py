@@ -14,6 +14,9 @@ import test_branding_rows
 
 ARENA = json.loads((ROOT / 'data/junon-arena.json').read_text(encoding='utf-8'))
 
+# Added to the loaded Item table by the helper (native/src/memory_rows.hpp), not in the archive.
+MEMORY = {r['name']: r['set'] for t in json.loads((ROOT / 'data/memory-rows.json').read_text(encoding='utf-8'))['tables'] for r in t['rows']}
+
 
 def rows(asset):
     return {r['name']: r['set'] for t in ARENA['tables'] if t['asset'] == asset for r in t['rows']}
@@ -36,7 +39,7 @@ def test_the_table_words_match_the_tables():
     """texts.TABLE_WORDS's English is what the tables ship, or the swap would never match."""
     lua = texts_runtime('ja')
     words = {k: (v['en'], v['ja']) for k, v in lua.eval('texts.TABLE_WORDS').items()}
-    item = rows('DataObject/Resident/Item.uasset')['key_Mod_JunonColosseumInvitation']
+    item = MEMORY['key_Mod_JunonColosseumInvitation']
     planner = rows('DataObject/Resident/PlannerEvent.uasset')
     assert words['invitation_name'][0] == item['ItemNameLabel']
     assert words['invitation_detail'][0] == item['ItemDetailLabel']

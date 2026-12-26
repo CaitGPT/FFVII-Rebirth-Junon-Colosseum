@@ -73,6 +73,9 @@ foreach ($file in $manifest.runtime) {
     CopyVerified $from (Join-Path $mod "Scripts\$($file.name)")
 }
 CopyVerified $HelperDll (Join-Path $mod 'dlls\main.dll')
+# The Invitation's row, which the helper adds to the game's Item table.
+if ((Hash (Join-Path $foyer 'junon-rows.bin')) -ne $manifest.rows_sha256) { throw 'Rows hash mismatch' }
+CopyVerified (Join-Path $foyer 'junon-rows.bin') (Join-Path $mod 'junon-rows.bin')
 [IO.File]::WriteAllText((Join-Path $mod 'enabled.txt'),'',(New-Object Text.UTF8Encoding($false)))
 $readme=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'RELEASE-README.txt') -Raw
 $readme=$readme.Replace('{VERSION}',$Version)

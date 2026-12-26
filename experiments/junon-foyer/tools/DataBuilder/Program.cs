@@ -6,6 +6,7 @@
 // reloaded and checked before the command reports success.
 //
 //   TrainingDummy.DataBuilder build     <spec.json> <vanilla-root> <output-root>
+//   TrainingDummy.DataBuilder rows      <spec.json> <built-root> <rows.bin>   the new rows alone, for the native helper to add in memory
 //   TrainingDummy.DataBuilder export    <input.uasset> <output.csv>
 //   TrainingDummy.DataBuilder roundtrip <folder>        re-save every DataObject table and compare bytes
 //   TrainingDummy.DataBuilder compare   <a.uasset> <b.uasset>   compare two tables row by row
@@ -27,13 +28,14 @@ internal static class Builder
     {
         try
         {
-            if (args.Length == 6 && args[0] == "stage-raw-container") { RawContainerPack.Stage(args[1], args[2], args[3], int.Parse(args[4]), args[5]); return 0; }
+            if (args.Length == 7 && args[0] == "stage-raw-container") { RawContainerPack.Stage(args[1], args[2], args[3], args[4], int.Parse(args[5]), args[6]); return 0; }
             if (args.Length == 5 && args[0] == "prefix-container") { RawContainerPack.Prefix(args[1], args[2], int.Parse(args[3]), args[4]); return 0; }
             if (args.Length == 2 && args[0] == "game-build") { Console.WriteLine(RawContainerPack.Detect(args[1]).Name); return 0; }
             if (args.Length == 4 && args[0] == "clone-battle-plan") { BattlePlanPack.Clone(args[1], args[2], args[3]); return 0; }
             if (args.Length == 4 && args[0] == "layout-arrival") { LayoutPack.AddArrival(args[1], args[2], args[3]); return 0; }
             if (args.Length == 4 && args[0] == "inspect") { Inspect(args[1], args[2], args[3]); return 0; }
             if (args.Length == 4 && args[0] == "build") return Build(args[1], args[2], args[3]);
+            if (args.Length == 4 && args[0] == "rows") { RowFile.Write(args[1], args[2], args[3]); return 0; }
             if (args.Length == 3 && args[0] == "export") { Export(args[1], args[2]); return 0; }
             if (args.Length == 2 && args[0] == "roundtrip") return RoundTrip(args[1]);
             if (args.Length == 3 && args[0] == "compare") return Compare(args[1], args[2]);

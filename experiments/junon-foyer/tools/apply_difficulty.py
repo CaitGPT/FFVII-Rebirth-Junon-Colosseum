@@ -37,7 +37,7 @@ def course_rules(design, number):
              'stagger': 1.0, 'party_recovery': None, 'offer_size': None, 'texts': [],
              'party_start': None, 'party_every': None, 'arms_race': False,
              'party_status': [], 'enemy_start': None, 'second_wind': None,
-             'party_accessories': [], 'carriers': [], 'rally': False, 'ability_cost': None}
+             'party_accessories': [], 'rally': False, 'ability_cost': None}
     for m in design['modifiers']:
         if m['from'] > number:
             continue
@@ -72,15 +72,14 @@ def course_rules(design, number):
             # cost (5% per ability) and potency (+20% at Lv 5) are effects of the
             # Darkside materia M_COM_106 (EffectType 16, UseAbilityDarkness). With
             # 'materia' and 'accessory' the party also gets that materia at its
-            # highest level through a carrier row (apply_buff_wheel.carrier_for).
+            # highest level through a carrier (apply_buff_wheel.carrier_for).
             if ('materia' in m) != ('accessory' in m):
-                raise ValueError('party_status: materia and accessory go together (a carrier row)')
+                raise ValueError('party_status: materia and accessory go together (a carrier)')
             if 'materia' in m:
                 if m['accessory'] != apply_buff_wheel.carrier_for(m['materia']):
                     raise ValueError(f"party_status: the carrier for {m['materia']} is "
                                      f"{apply_buff_wheel.carrier_for(m['materia'])}")
                 rules['party_accessories'].append(m['accessory'])
-                rules['carriers'].append((m['accessory'], m['materia']))
             # Live 2026-11-11: neither BSC_Dark nor the carrier cost any HP, so
             # 'hp_cost' makes buffwheel.lua charge it: that % of max HP per use of
             # an ability in data/darkside-abilities.json while the status's state
@@ -140,17 +139,6 @@ def course_rules(design, number):
     rules['hp'] = round(rules['hp'] * factor, 4)
     rules['spec'] = rules['hp'] != 1.0 or rules['attack'] != 1.0 or rules['absorb'] or rules['stagger'] != 1.0
     return rules
-
-
-def rule_carriers(design):
-    """Every (accessory, materia) carrier a rank rule names, once each, in course order
-    (apply_buff_wheel.add_carriers adds their Equipment rows)."""
-    out = []
-    for number in range(1, len(design['courses']) + 1):
-        for pair in course_rules(design, number)['carriers']:
-            if pair not in out:
-                out.append(pair)
-    return out
 
 
 def clone_name(spec, number):

@@ -15,7 +15,9 @@ param(
     [string]$Ue4ssImportLib='',
     # Build and run only the offline code search test on these game exes (ff7rebirth_.exe, any build), read from
     # disk; no UE4SS needed.
-    [string[]]$TestGameExe=@()
+    [string[]]$TestGameExe=@(),
+    # With -TestGameExe: Equipment.uasset files (the game's, another mod's) to make the materia carriers from.
+    [string[]]$TestEquipment=@()
 )
 # Builds the native helper (Release\main.dll) from native/. The release zip's
 # Mods\JunonColosseum\dlls\main.dll is this file.
@@ -38,6 +40,8 @@ if($TestGameExe.Count){
         & (Join-Path $BuildDirectory "Release\$test.exe") @TestGameExe
         if($LASTEXITCODE -ne 0){throw "$test`: the code search failed on at least one exe"}
     }
+    & (Join-Path $BuildDirectory 'Release\materia_carrier_test.exe') @TestEquipment
+    if($LASTEXITCODE -ne 0){throw 'materia_carrier_test: a materia carrier came out wrong'}
     return
 }
 & $cmakeExe -S (Join-Path $PSScriptRoot 'native') -B $BuildDirectory -G 'Visual Studio 17 2022' -A x64 `

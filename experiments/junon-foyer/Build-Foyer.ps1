@@ -83,13 +83,20 @@ if ($Mode -eq 'Build') {
     $gameBuild=(& dotnet $builder game-build $paks)
     if ($LASTEXITCODE -ne 0) { throw "Unknown game build in $paks" }
     $storeFacts=if($gameBuild -eq 'steam-2025-01'){Join-Path $PSScriptRoot 'data'}else{Join-Path $PSScriptRoot "data\$gameBuild"}
-    foreach($f in 'battle-plan-store.json','battle-plan-serverbuild-store.json','backdrop-store.json'){ if(-not (Test-Path -LiteralPath (Join-Path $storeFacts $f))){ throw "No $f for game build $gameBuild" } }
+    foreach($f in 'battle-plan-store.json','battle-plan-serverbuild-store.json','backdrop-store.json','table-store.json'){ if(-not (Test-Path -LiteralPath (Join-Path $storeFacts $f))){ throw "No $f for game build $gameBuild" } }
     "GAME_BUILD=$gameBuild"
     $merged=Join-Path $ArtifactRoot 'merged-spec.json'
     & python (Join-Path $PSScriptRoot 'tools\merge_specs.py') $TrainingDummySpec $SpecPath $merged --show-base-courses-with stfMod_JunonColosseum_TrainingDummyShown
     if ($LASTEXITCODE -ne 0) { throw 'Spec composition failed' }
     & dotnet $builder build $merged $VanillaRoot $stage
     if ($LASTEXITCODE -ne 0) { throw 'Data validation failed' }
+    # The rows the helper adds in memory (native/src/memory_rows.hpp): their tables are built only to read the rows from.
+    $rowSpec=Join-Path $PSScriptRoot 'data\memory-rows.json'
+    $rowTables=Join-Path $ArtifactRoot 'MemoryRows'
+    & dotnet $builder build $rowSpec $VanillaRoot $rowTables
+    if ($LASTEXITCODE -ne 0) { throw 'Memory rows validation failed' }
+    & dotnet $builder rows $rowSpec $rowTables (Join-Path $ArtifactRoot 'junon-rows.bin')
+    if ($LASTEXITCODE -ne 0) { throw 'Memory rows could not be written' }
     if ($NativeLayoutSource) {
         $layoutOutput=Join-Path $stage 'End\Content\Level\Game\Field\1300-JUNOA\LevelPlan\1300-JUNOA_LevelPlan_MapPoint_Resident.umap'
         & dotnet $builder layout-arrival $NativeLayoutSource $ArrivalPose $layoutOutput
@@ -116,7 +123,8 @@ if ($Mode -eq 'Build') {
     foreach ($file in 'main.lua','gate.lua','foyer.lua','invitation.lua','flow.lua','battle_plan.lua','buffwheel.lua','buffwheel_data.lua','devtools.lua','branding.lua','paths.lua','compat.lua','leash.lua','game_thread_gate.lua','game_lang.lua','texts.lua','table_texts.lua') { $from=if($file -eq 'buffwheel_data.lua' -and $LuaDataPath){$LuaDataPath}else{Join-Path $PSScriptRoot "ue4ss\JunonColosseum\Scripts\$file"}; CopyVerified $from (Join-Path $runtimeStage $file) }
     # UnrealReZen supplies an empty pak stub, but its zen archive omits new
     # packages and their store entries. Retain that output for diagnosis; stage
-    # and register all actual raw packages through the native-format writer.
+    # and register every raw package, replaced tables too (issue 902), through
+    # the native-format writer.
     $legacy=Join-Path $ArtifactRoot 'LegacyPackage'
     $raw=Join-Path $ArtifactRoot 'RawContainer'
     $rawPacked=Join-Path $ArtifactRoot 'RawPackage'
@@ -129,7 +137,7 @@ if ($Mode -eq 'Build') {
     # Every merged table, the arrival layout and the four owned arena maps.
     $mergedSpec=Get-Content -LiteralPath $merged -Raw | ConvertFrom-Json
     $expectedPaths=@($mergedSpec.tables.asset | Sort-Object -Unique).Count + [int][bool]$NativeLayoutSource + 5
-    & dotnet $builder stage-raw-container $stage ((Join-Path $storeFacts 'battle-plan-store.json')+';'+(Join-Path $storeFacts 'battle-plan-serverbuild-store.json')+';'+(Join-Path $storeFacts 'backdrop-store.json')) $raw $expectedPaths $paks
+    & dotnet $builder stage-raw-container $stage ((Join-Path $storeFacts 'battle-plan-store.json')+';'+(Join-Path $storeFacts 'battle-plan-serverbuild-store.json')+';'+(Join-Path $storeFacts 'backdrop-store.json')) (Join-Path $storeFacts 'table-store.json') $raw $expectedPaths $paks
     if($LASTEXITCODE -ne 0){throw 'Raw package registration failed'}
     & $Retoc pack-raw $raw (Join-Path $rawPacked "$name.utoc")
     if($LASTEXITCODE -ne 0){throw 'Native raw-container packing failed'}
@@ -148,15 +156,15 @@ if ($Mode -eq 'Build') {
     foreach($chunk in $chunkFiles){if((Hash $chunk.FullName) -ne (Hash (Join-Path $readback "chunks\$($chunk.Name)"))){throw 'Final archive changed a chunk'}}
     foreach($entry in $rawManifest.chunk_paths.PSObject.Properties){if($readManifest.chunk_paths.($entry.Name) -ne $entry.Value){throw 'Final package path mismatch'}}
     $info=(& $Retoc info (Join-Path $package "$name.utoc")) -join "`n"
-    if($LASTEXITCODE -ne 0 -or $info -notmatch '(?m)^\s+packages: 5\s*$'){throw 'All four new arena packages and the backdrop must have native store registrations'}
+    if($LASTEXITCODE -ne 0 -or $info -notmatch "(?m)^\s+packages: $expectedPaths\s*`$"){throw 'Every package in the archive must have a native store registration'}
     $info | Set-Content -LiteralPath (Join-Path $ArtifactRoot 'archive-info.txt')
-    @{exact_chunk_readbacks=$expectedPaths+1;package_paths=$expectedPaths;registered_new_packages=5;native_acceptance='pending'} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $ArtifactRoot 'archive-readback.json')
+    @{exact_chunk_readbacks=$expectedPaths+1;package_paths=$expectedPaths;registered_packages=$expectedPaths;native_acceptance='pending'} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $ArtifactRoot 'archive-readback.json')
     $files=@(foreach ($extension in '.pak','.ucas','.utoc') {
         $p=Join-Path $package ($name+$extension)
         @{name=(Split-Path $p -Leaf);sha256=(Hash $p);bytes=(Get-Item -LiteralPath $p).Length}
     })
     $scripts=@(foreach ($file in 'main.lua','gate.lua','foyer.lua','invitation.lua','flow.lua','battle_plan.lua','buffwheel.lua','buffwheel_data.lua','devtools.lua','branding.lua','paths.lua','compat.lua','leash.lua','game_thread_gate.lua','game_lang.lua','texts.lua','table_texts.lua') { @{name=$file;sha256=(Hash (Join-Path $runtimeStage $file))} })
-    @{candidate=(Split-Path $ArtifactRoot -Leaf);game_build=$gameBuild;vanilla_root=$VanillaRoot;package=$name;previous_package=$oldName;files=$files;runtime=$scripts;spec_sha256=(Hash $SpecPath);training_dummy_spec_sha256=(Hash $TrainingDummySpec);builder_sha256=(Hash $builder);retoc_sha256=(Hash $Retoc);archive_paths=$expectedPaths;archive_registered_new_packages=5;archive_chunks=$expectedPaths+1;archive_readback_exact=$true;native_layout_source=$NativeLayoutSource;native_battle_plan_source=$NativeBattlePlanSource;native_server_build_source=$NativeServerBuildSource;arrival_pose_sha256=(Hash $ArrivalPose);native_acceptance='pending'} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $ArtifactRoot 'manifest.json') -Encoding utf8
+    @{candidate=(Split-Path $ArtifactRoot -Leaf);game_build=$gameBuild;vanilla_root=$VanillaRoot;package=$name;rows_sha256=(Hash (Join-Path $ArtifactRoot 'junon-rows.bin'));previous_package=$oldName;files=$files;runtime=$scripts;spec_sha256=(Hash $SpecPath);training_dummy_spec_sha256=(Hash $TrainingDummySpec);builder_sha256=(Hash $builder);retoc_sha256=(Hash $Retoc);archive_paths=$expectedPaths;archive_registered_packages=$expectedPaths;archive_chunks=$expectedPaths+1;archive_readback_exact=$true;native_layout_source=$NativeLayoutSource;native_battle_plan_source=$NativeBattlePlanSource;native_server_build_source=$NativeServerBuildSource;arrival_pose_sha256=(Hash $ArrivalPose);native_acceptance='pending'} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $ArtifactRoot 'manifest.json') -Encoding utf8
     'FOYER_BUILT=true'
     return
 }

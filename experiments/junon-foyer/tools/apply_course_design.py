@@ -262,11 +262,8 @@ def generate(spec, design, round_data, buffs, rewards_enabled=True, combined_mod
     result['tables'] = [t for t in result['tables'] if t['asset'] not in TERRITORY_TABLES] + territories
     # Course difficulty: spec clones in the tables, the rest in Lua data.
     apply_difficulty.apply(result, design, round_data)
-    # The between-round boons need only their Lua data, and Equipment rows for the
-    # materia carriers the game lacks (Strength Up and others; apply_buff_wheel.py),
-    # with the rank rules' carriers (Darkside's materia; apply_difficulty.rule_carriers).
-    # Boss rounds per course: the offer after one favours epic infusions.
-    apply_buff_wheel.add_carriers(result, buffs, apply_difficulty.rule_carriers(design))
+    # The between-round boons need only their Lua data. Boss rounds per course: the
+    # offer after one favours epic infusions.
     darkside = json.loads(DARKSIDE.read_text(encoding='utf-8'))
     buff_lua = apply_buff_wheel.lua(buffs,
                                     apply_difficulty.lua_courses(design, round_data, shipped_rounds(design),

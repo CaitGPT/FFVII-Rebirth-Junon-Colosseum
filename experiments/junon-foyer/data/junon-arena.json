@@ -237,26 +237,6 @@
       ]
     },
     {
-      "asset": "DataObject/Resident/Item.uasset",
-      "rows": [
-        {
-          "name": "key_Mod_JunonColosseumInvitation",
-          "cloneFrom": "key_qst18_TrapMemo",
-          "set": {
-            "UniqueId": "3902",
-            "ItemNameLabel": "Junon Colosseum Invitation",
-            "ItemDetailLabel": "An invitation earned by defeating Roche in Nibel. Grants access to the Junon Colosseum.",
-            "ChapterID_Array": [
-              "Chapt_None"
-            ],
-            "GettableChapterID_Array": [],
-            "SortValue": "3902",
-            "MaxCount": "1"
-          }
-        }
-      ]
-    },
-    {
       "asset": "DataObject/Resident/BattleItemPossession.uasset",
       "rows": [
         {
@@ -17558,65 +17538,6 @@
           "cloneFrom": "terVR_COL30_GOLDA_21_030",
           "set": {
             "UsePopTargetPoint": "0"
-          }
-        }
-      ]
-    },
-    {
-      "asset": "DataObject/Resident/Equipment.uasset",
-      "rows": [
-        {
-          "name": "E_ACC_8106",
-          "cloneFrom": "E_ACC_0238",
-          "set": {
-            "SkillEffectName_Array": [
-              "M_IND_106"
-            ]
-          }
-        },
-        {
-          "name": "E_ACC_8003",
-          "cloneFrom": "E_ACC_0238",
-          "set": {
-            "SkillEffectName_Array": [
-              "M_IND_003"
-            ]
-          }
-        },
-        {
-          "name": "E_ACC_8108",
-          "cloneFrom": "E_ACC_0238",
-          "set": {
-            "SkillEffectName_Array": [
-              "M_IND_108"
-            ]
-          }
-        },
-        {
-          "name": "E_ACC_8107",
-          "cloneFrom": "E_ACC_0238",
-          "set": {
-            "SkillEffectName_Array": [
-              "M_IND_107"
-            ]
-          }
-        },
-        {
-          "name": "E_ACC_8105",
-          "cloneFrom": "E_ACC_0238",
-          "set": {
-            "SkillEffectName_Array": [
-              "M_IND_105"
-            ]
-          }
-        },
-        {
-          "name": "E_ACC_7106",
-          "cloneFrom": "E_ACC_0238",
-          "set": {
-            "SkillEffectName_Array": [
-              "M_COM_106"
-            ]
           }
         }
       ]

@@ -23,7 +23,13 @@ generated ones.
 
 ## Tables
 
-The archive replaces whole tables, so any other mod that replaces one of these conflicts with it.
+The archive replaces whole tables, so another mod that replaces one of these conflicts with it: the game takes ours,
+and the other mod's changes to that table don't show.
+
+The archive also registers every table, with the game's own load record (`data/epic-1.005/table-store.json`: one export,
+one export bundle). The loader takes a package's bytes from one archive and its record from the archives' registrations.
+Most mod tools split a table into two bundles and register that. Up to 1.2.6 our tables weren't registered, so beside
+such a mod ours could be read with its two-bundle record, and the game stopped at start-up. ✅
 
 | Table | Our rows | What for |
 | --- | --- | --- |
@@ -31,20 +37,30 @@ The archive replaces whole tables, so any other mod that replaces one of these c
 | `ColosseumPositionData` | `POS_Mod_JunonColosseum` | Where the party stands in the arena. ✅ |
 | `Reward`, `RewardRandom` | 55 and 14 | First-clear materia and the repeat-clear pools, using the game's own weighted draw. ✅ every first clear; repeat draws seen on courses 1, 2 and 8 |
 | `StoryFlag` | 23 | Clear flags, the Invitation, discovery, the Training Dummy display flag. ✅ |
-| `Item` | `key_Mod_JunonColosseumInvitation` (index 3902) | The Invitation key item, with the Birdhouse Locations memo's look. ✅ |
 | `BattleItemPossession` | `modJunon_Chapter11Roche_Drops` | Roche's Chapter 11 fight drops the Invitation. 🟡 |
 | `BattleCharaSpec` | 929 | Two Roche variants carrying the drop, and 927 stat clones in six sets (`<spec>_JC02`, `_JC05`, `_JC07`, `_JC10`, `_JC11`, `_JC13`) carrying each course's HP factor and, from `_JC07`, Twisted weaknesses. ✅ |
 | `EnemyTerritory`, `EnemyTerritoryLevel` | one pair per combined round | Combined rounds: two simulator rounds' enemy lists in one row. The build either rewrites spare simulator rows or adds new ones (`apply_course_design.py --combined-mode`). ✅ |
-| `Equipment` | 6 carrier rows, `E_ACC_8xxx` and `E_ACC_7106` | Accessories that carry a materia for infusions and the Darkside rule. 🟡 |
 | `Hub`, `MapIconInfo` | 1 each | The Junon Colosseum fast-travel destination. ✅ |
-| `Action`, `ActionGroup`, `PlannerEvent`, `StateChange`, `StateTrigger` and their resident and Junon copies | about 80 | The guards' new choice, the entry fade and jump, the arrival grant of the Invitation. ✅ (the arrival grant 🟡) |
+| `Action`, `ActionGroup`, `PlannerEvent`, `StateChange`, `StateTrigger` and their resident and Junon copies | about 80 | The guards' new choice, the entry fade and jump, the arrival grant of the Invitation. ✅ |
 | `BulletinBoard` | `oblMod_JunonColosseum_Noticeboard` | The course board. ✅ |
 | `Object`, `ResidentObject`, `ObjectEntryAttributeList` | 1 each | A resident flow object for the guard sequence. ✅ |
 | `Field/1350-JNONT/ObjectEnemyTerritory`, `StateChange` | 1 and 2 | Keeps a story-only enemy group out of the post-game arena. ✅ |
 
+### Added in memory: `Item`
+
+The Invitation, `key_Mod_JunonColosseumInvitation` (index 3902, with the Birdhouse Locations memo's look), is not in the
+archive since 1.2.7, so another mod's `Item` table stays whole. The build writes the row from `data/memory-rows.json` to
+`junon-rows.bin`, and the helper adds it to the loaded table (`native/src/memory_rows.hpp`, `table_rows.hpp`, from our
+OG Enemy Skill mod): a new memory block with every row the table has, then ours.
+
+It has to happen early. At start-up the game registers its core tables once and builds its own lists from them,
+including the map from an item's number to its row, which saves and scripts use. A row added later is missing there. So
+the helper points the game's five calls to that routine at itself when UE4SS loads the DLL, 20 seconds or more before
+it runs, adds the row, then calls on. The routine itself stays as it is, because OG Enemy Skill finds it by its bytes. If it can't, the mod says so in a window (code JC-ROWS) and in `UE4SS.log`. ✅
+
 The archive also carries Training Dummy's rows in the five tables both mods replace (`Colosseum`,
-`ColosseumPositionData`, `EnemyTerritory`, `EnemyTerritoryLevel`, `EnemyParameter`). It holds 34 paths in all,
-including five new package registrations: the copied arena level pair, staged under both Junon map folders, and the
+`ColosseumPositionData`, `EnemyTerritory`, `EnemyTerritoryLevel`, `EnemyParameter`). It holds 32 paths in all,
+five of them new packages: the copied arena level pair, staged under both Junon map folders, and the
 backdrop texture.
 
 New rows are clones of existing rows with chosen fields changed. The builder, our DataObject reader and writer, checks
@@ -57,7 +73,7 @@ that every vanilla row is unchanged and every new row is reachable through the t
   chapters, including chapter replays, keep the story as it was. ✅
 - **The Invitation.** Roche's two Chapter 11 specs (both phases) drop it. 🟡 not yet seen in play. On a save already past
   that fight without one, the first gate guard's idle state turns into a grant when the player arrives, with the
-  game's own "Obtained" message. 🟡 Chapter 4's Roche uses other specs and never drops it.
+  game's own "Obtained" message. ✅ (seen in Key Items; the message itself not yet) Chapter 4's Roche uses other specs and never drops it.
 - **The guards.** Both Shinra guards at the Junon Checkpoint get a new choice, *Show Colosseum Invitation*, through
   cloned Action rows. It fades to black and moves the player to the foyer. ✅
 - **Fast travel.** A new Hub and map icon at an existing anchor point. The first entry earns it, and only once the
@@ -148,9 +164,10 @@ Rules are cumulative and implemented in `buffwheel.lua`, from data in `buffwheel
   game's own row function, and runs the game's parameter rebuild between rounds. A materia earring's spells appeared in
   a fighter's Spells list. ✅ Most other accessory effects aren't visible in our logs and haven't been checked one by
   one. 🟡
-- **Materia carriers.** The game has earrings for only some materia. For the others the archive adds clones of the
-  HP Up Materia Earrings naming another materia: `E_ACC_8nnn` for `M_IND_nnn`, `E_ACC_7nnn` for `M_COM_nnn`. Vanilla
-  has no rows in those ranges.
+- **Materia carriers.** The game has earrings for only some materia. For the others the helper copies the row
+  of the HP Up Materia Earrings in memory and names another materia: `E_ACC_8nnn` for `M_IND_nnn`, `E_ACC_7nnn` for
+  `M_COM_nnn` (`native/src/materia_carrier.hpp`). Vanilla has no rows in those ranges. The `Equipment` table stays the
+  game's, or another mod's; up to 1.2.6 the archive replaced it. ✅
 - Nothing is saved. A course starts with no infusions and its end removes them all.
 
 ## Rewards and branding

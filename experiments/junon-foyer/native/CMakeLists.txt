@@ -3,16 +3,24 @@ project(JunonColosseumNative LANGUAGES CXX)
 # The address map library (third_party/rebirth_addr, MIT), in its own namespace.
 set(JC_ADDR_SOURCE third_party/rebirth_addr/rebirth_addr.cpp)
 set_source_files_properties(${JC_ADDR_SOURCE} PROPERTIES COMPILE_DEFINITIONS NOMINMAX)
-# The code search on its own, with no UE4SS: -DJC_SITES_TESTS_ONLY=ON builds tests/sites_test.cpp and
-# tests/infusion_sites_test.cpp (run on exe files).
+# The parts with no UE4SS on their own: -DJC_SITES_TESTS_ONLY=ON builds tests/sites_test.cpp and
+# tests/infusion_sites_test.cpp, tests/memory_rows_test.cpp (run on exe files), tests/table_rows_test.cpp and tests/materia_carrier_test.cpp (run on Equipment tables).
 option(JC_SITES_TESTS_ONLY "Build only the offline code search test" OFF)
 if(JC_SITES_TESTS_ONLY)
-    foreach(test sites_test infusion_sites_test)
+    foreach(test sites_test infusion_sites_test memory_rows_test)
         add_executable(${test} tests/${test}.cpp ${JC_ADDR_SOURCE})
         target_compile_features(${test} PRIVATE cxx_std_17)
         target_compile_definitions(${test} PRIVATE REBIRTH_ADDR_NAMESPACE=jc_addr NOMINMAX)
         target_include_directories(${test} PRIVATE third_party/rebirth_addr)
     endforeach()
+    # The materia carriers, run on Equipment tables from the game's files.
+    add_executable(materia_carrier_test tests/materia_carrier_test.cpp)
+    target_compile_features(materia_carrier_test PRIVATE cxx_std_17)
+    target_compile_definitions(materia_carrier_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    # Our rows added to tables from the game's files (tests/check_memory_rows.py runs it).
+    add_executable(table_rows_test tests/table_rows_test.cpp)
+    target_compile_features(table_rows_test PRIVATE cxx_std_17)
+    target_compile_definitions(table_rows_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
     return()
 endif()
 add_library(JunonColosseumNative SHARED src/main.cpp ${JC_ADDR_SOURCE})

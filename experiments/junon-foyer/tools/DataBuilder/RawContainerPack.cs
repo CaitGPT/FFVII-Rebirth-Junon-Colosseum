@@ -56,10 +56,25 @@ internal static class RawContainerPack
         return Builds.SingleOrDefault(b=>b.UcasPrefix==hex) ?? throw new InvalidDataException("Unknown game build (pakchunk4optional starts "+hex+"); add it to RawContainerPack.Builds");
     }
     // Both arena maps in two regions, plus the backdrop texture.
-    public const int Registered=5;
+    const int NewPackages=5;
+    // The game's own load record of a package we replace (data/<build>/table-store.json).
+    sealed record Replaced(ulong Id,int Exports,int Bundles,uint LoadOrder,ulong SizeFlags);
+    sealed record Entry(ulong Size,int Exports,int Bundles,uint LoadOrder,ulong[] Dependencies);
+    static Dictionary<string,Replaced> ReadReplaced(string path,string build)
+    {
+        using var doc=JsonDocument.Parse(File.ReadAllText(path));
+        Require(doc.RootElement.GetProperty("game_build").GetString()==build,"The table load records are for another game build");
+        return doc.RootElement.GetProperty("packages").EnumerateObject().ToDictionary(p=>p.Name,p=>new Replaced(
+            Convert.ToUInt64(p.Value.GetProperty("package_id").GetString(),16),p.Value.GetProperty("export_count").GetInt32(),
+            p.Value.GetProperty("export_bundle_count").GetInt32(),p.Value.GetProperty("load_order").GetUInt32(),p.Value.GetProperty("size_flags").GetUInt64()));
+    }
 
     // factsPaths: one store-facts file per owned map, separated by ';'.
-    public static void Stage(string stageRoot,string factsPaths,string output,int StagedAssets,string paksDir)
+    // tableFactsPath: the game's records of the packages we replace. Every staged package is registered, new or not
+    // (issue 902). The loader takes a package's bytes from one archive and its record (export and bundle counts) from
+    // the archives' headers. The usual packing tools split a table into two bundles and register that; ours has the
+    // game's one bundle. Left unregistered beside such a mod, our bytes were read with its two-bundle record.
+    public static void Stage(string stageRoot,string factsPaths,string tableFactsPath,string output,int StagedAssets,string paksDir)
     {
         Require(!Directory.Exists(output),"Preserve prior raw container staging");
         GameBuild build=Detect(paksDir);
@@ -87,11 +102,13 @@ internal static class RawContainerPack
             maps.Add(map);
         }
         Require(maps.Count==Known.Length && algorithm!=null,"Every owned map needs its native store facts");
+        var replaced=ReadReplaced(tableFactsPath,build.Name);
         var files=Directory.EnumerateFiles(stageRoot,"*",SearchOption.AllDirectories).Where(p=>Path.GetExtension(p) is ".uasset" or ".umap").Order(StringComparer.Ordinal).ToArray();
         Require(files.Length==StagedAssets,"Expected the composed "+StagedAssets+"-asset arena stage");
         var paths=new Dictionary<string,string>();
         var contents=new Dictionary<string,byte[]>();
-        var added=new SortedDictionary<ulong,(long Size,Map Map)>();
+        int newPackages=0;
+        var added=new SortedDictionary<ulong,Entry>();
         foreach(string file in files)
         {
             string relative=Path.GetRelativePath(stageRoot,file).Replace('\\','/');
@@ -114,22 +131,34 @@ internal static class RawContainerPack
                 var actual=new List<ulong>();int pos=graph+4;
                 for(int j=0;j<map.Dependencies.Length;j++){actual.Add(Q(data,pos));int arcs=I(data,pos+8);Require(arcs>=0 && arcs<=64,"Unexpected dependency arcs");pos+=12+arcs*8;}
                 Require(pos==graph+I(data,0x38) && actual.Order().SequenceEqual(map.Dependencies.Order()),"Battle-plan dependency graph mismatch");
-                added.Add(id,(data.Length,map));
+                added.Add(id,new((ulong)data.Length,map.Exports,map.Bundles,For(map).LoadOrder,map.Dependencies));
+                newPackages++;
+            }
+            else
+            {
+                Require(replaced.TryGetValue(relative,out var record),"No load record for "+relative+"="+id.ToString("x16")+" in "+Path.GetFileName(tableFactsPath)+" (tools/read_store_records.py)");
+                Require(record!.Id==id && record.Bundles==1,"Unexpected load record: "+relative);
+                // The file must have the layout its record promises: the exports, one bundle that creates then loads
+                // each of them, and no imported packages.
+                int bundle=I(data,0x30),graph=I(data,0x34);
+                Require((bundle-I(data,0x2c))/72==record.Exports && graph-bundle==8+record.Exports*16 && I(data,bundle)==0 && I(data,bundle+4)==record.Exports*2 && I(data,graph)==0,"File layout and load record differ: "+relative);
+                added.Add(id,new(record.SizeFlags<<62|(ulong)data.Length,record.Exports,record.Bundles,record.LoadOrder,[]));
             }
         }
-        Require(added.Count==Registered,"Every owned map must be present and registered in both regions");
+        Require(newPackages==NewPackages,"Every owned map must be present and registered in both regions");
+        Require(added.Count==files.Length,"Every package must be registered");
         ulong containerId=Id(Owned);
         using var entryBytes=new MemoryStream();using(var w=new BinaryWriter(entryBytes,Encoding.UTF8,true))
         {
             int j=0,depBase=added.Count*32,depAt=0;
             foreach(var pair in added)
             {
-                var m=pair.Value.Map;int entry=j*32,depStart=depBase+depAt*8;
-                w.Write((ulong)pair.Value.Size);w.Write(m.Exports);w.Write(m.Bundles);w.Write(For(m).LoadOrder);w.Write(-1);
+                var m=pair.Value;int entry=j*32,depStart=depBase+depAt*8;
+                w.Write(m.Size);w.Write(m.Exports);w.Write(m.Bundles);w.Write(m.LoadOrder);w.Write(-1);
                 w.Write((uint)m.Dependencies.Length);w.Write(m.Dependencies.Length==0?0u:(uint)(depStart-entry-24));
                 depAt+=m.Dependencies.Length;j++;
             }
-            foreach(var pair in added)foreach(ulong dep in pair.Value.Map.Dependencies)w.Write(dep);
+            foreach(var pair in added)foreach(ulong dep in pair.Value.Dependencies)w.Write(dep);
         }
         using var header=new MemoryStream();using(var w=new BinaryWriter(header,Encoding.UTF8,true))
         {
@@ -144,7 +173,7 @@ internal static class RawContainerPack
         Directory.CreateDirectory(Path.Combine(output,"chunks"));
         foreach(var pair in contents)File.WriteAllBytes(Path.Combine(output,"chunks",pair.Key),pair.Value);
         File.WriteAllText(Path.Combine(output,"manifest.json"),JsonSerializer.Serialize(new {chunk_paths=paths,version="DirectoryIndex",mount_point="../../../"},new JsonSerializerOptions{WriteIndented=true}));
-        Console.WriteLine(JsonSerializer.Serialize(new{chunks=contents.Count,paths=paths.Count,registered_new_packages=added.Count,container_id=containerId.ToString("x16"),game_build=build.Name,native_acceptance="pending"}));
+        Console.WriteLine(JsonSerializer.Serialize(new{chunks=contents.Count,paths=paths.Count,registered_packages=added.Count,new_packages=newPackages,container_id=containerId.ToString("x16"),game_build=build.Name,native_acceptance="pending"}));
     }
 
     public static void Prefix(string inputToc,string outputToc,int StagedAssets,string paksDir)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.7: beside mods that change the same tables
+
+- The game stopped at start-up beside Zack and Sephiroth Combat Fix (Nexus 658). Our tables weren't registered in our
+  archive, so the game read them with the other mod's load record. Every table is registered now.
+- The `Equipment` table is no longer replaced, so other mods' weapons, armour and accessories keep their changes. The
+  native helper makes the six accessories our infusions and the Darkside rule need in memory.
+- The `Item` table is no longer replaced either. The native helper adds the Invitation to the loaded table at start-up,
+  so other mods' item changes stay. Zack and Sephiroth Combat Fix now shares no table with ours.
+
 ## 1.2.6: Japanese
 
 - Japanese: the mod's text follows the game's text language (Options > Language Text & Audio). In Japanese, the

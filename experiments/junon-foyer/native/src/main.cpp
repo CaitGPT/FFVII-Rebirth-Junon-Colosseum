@@ -20,6 +20,8 @@
 #include "loader_sites.hpp"
 #include "arena_sites.hpp"
 #include "infusion_sites.hpp"
+#include "materia_carrier.hpp"
+#include "memory_rows.hpp"
 #include <windows.h>
 #include <tlhelp32.h>
 #include <chrono>
@@ -1801,6 +1803,10 @@ namespace
     // key in every variant and lets the builder rebuild stats, materia lists and
     // resistances from the real equipment.
     //
+    // Materia the game has no earrings for (Strength Up, Darkside) come from rows
+    // we make in memory from its HP Up earrings (src/materia_carrier.hpp): the
+    // Equipment table stays the game's, or another mod's (issue 902).
+    //
     // Every game function's first bytes are compared with this build's before
     // first use; any difference (another game version) disables the feature,
     // with the reason in the ack and the log. Each call is SEH-guarded: a fault
@@ -1890,7 +1896,8 @@ namespace
             } __except(1) { return false; }
         }
 
-        struct Wanted { std::string id; uint64_t name=0; uint8_t status[16]{}; uint8_t special[3]{}; };
+        // own: the row of a materia carrier (src/materia_carrier.hpp), null for one of the game's accessories.
+        struct Wanted { std::string id; uint64_t name=0; void* own=nullptr; uint8_t status[16]{}; uint8_t special[3]{}; };
         struct Slot {                    // one party block (type, variant)
             std::vector<uint64_t> applied; // the accessories it holds, in request order
             int32_t entries=0;
@@ -1934,6 +1941,47 @@ namespace
             if(!uint32_t(raw)) return 0;
             const auto back=n.ToString();
             return back.size()==wide.size() && _wcsicmp(back.c_str(),wide.c_str())==0 ? raw : 0;
+        }
+        // --- Materia carriers: accessories the game doesn't have, E_ACC_8nnn and E_ACC_7nnn ---
+        bool CopyFrom(uintptr_t at,void* out,size_t n)
+        {
+            if(at<0x10000) return false;
+            __try { std::memcpy(out,reinterpret_cast<const void*>(at),n); return true; } __except(1) { return false; }
+        }
+        void TextInto(uint64_t raw,std::wstring* out){ *out=RC::Unreal::FName(uint32_t(raw),uint32_t(raw>>32)).ToString(); }
+        bool TextOf(uint64_t raw,std::wstring* out){ __try { TextInto(raw,out); return true; } __except(1) { return false; } }
+        uint64_t templateName=0;                               // FName E_ACC_0238
+        std::unordered_map<std::string,std::vector<uint8_t>> carriers;   // made once each, never freed or changed
+        // The carrier's row, made on first use from the game's own E_ACC_0238; null, and why, when that isn't possible.
+        void* Carrier(const std::string& id,const std::string& materia,std::string& why)
+        {
+            const auto made=carriers.find(id);
+            if(made!=carriers.end()) return made->second.data();
+            const uint64_t value=Existing(materia);
+            templateName=Existing(materia_carrier::Template);
+            if(!value || !templateName){ why="unknown_name"; return nullptr; }
+            Accessor acc{};
+            if(!CallAccessor(&acc,templateName)){ Disable("fault_in_MakeAccessor"); return nullptr; }
+            if(!acc.row){ why="no_template_row"; return nullptr; }
+            const auto name=[](uint64_t raw,std::string& out){
+                std::wstring wide;
+                // An index far past the name table isn't a name: never hand it to the engine.
+                if((uint32_t(raw)>>16)>=8192 || !TextOf(raw,&wide)) return false;
+                out.clear();
+                for(wchar_t c:wide) out.push_back(c<0x80?char(c):'?');
+                return true;
+            };
+            std::vector<uint8_t> row;
+            if(!materia_carrier::Build(reinterpret_cast<uintptr_t>(acc.row),value,CopyFrom,name,row,why)) return nullptr;
+            Log("carrier\t"+id+"\t"+materia+"\tbytes="+std::to_string(row.size()));
+            return carriers.emplace(id,std::move(row)).first->second.data();
+        }
+        // The game's accessor for an accessory. A carrier's is its template's, on the carrier's row.
+        bool AccessorFor(const Wanted& w,Accessor* out)
+        {
+            if(!CallAccessor(out,w.own?templateName:w.name)) return false;
+            if(w.own) out->row=out->row?w.own:nullptr;
+            return true;
         }
         bool Init()
         {
@@ -1991,10 +2039,18 @@ namespace
                     if(!shape){ refuse("not_an_accessory_id"); continue; }
                     if(next.size()>=MaxAccessories){ refuse("too_many"); continue; }
                     if(std::any_of(next.begin(),next.end(),[&](const Wanted& w){ return w.id==value; })){ refuse("duplicate"); continue; }
-                    Wanted w; w.id=value; w.name=Existing(value);
+                    Wanted w; w.id=value;
+                    std::string materia, why;
+                    if(materia_carrier::MateriaOf(value,materia)){
+                        w.own=Carrier(value,materia,why);
+                        if(state!=1) return;
+                        if(!w.own){ refuse(why.c_str()); continue; }
+                        // Only tells our picks apart: no table has this name.
+                        w.name=Raw(RC::Unreal::FName(std::wstring(value.begin(),value.end()).c_str(),RC::Unreal::FNAME_Add));
+                    }else w.name=Existing(value);
                     if(!w.name){ refuse("unknown_name"); continue; }
                     Accessor acc{};
-                    if(!CallAccessor(&acc,w.name)){ Disable("fault_in_MakeAccessor"); return; }
+                    if(!AccessorFor(w,&acc)){ Disable("fault_in_MakeAccessor"); return; }
                     if(!acc.row){ refuse("not_in_equipment_table"); continue; }
                     std::string resist;
                     for(int i=0;i<16;i++){
@@ -2071,7 +2127,7 @@ namespace
             s.waiting=false;
             for(size_t i=s.applied.size();i<wanted.size();i++){
                 Accessor acc{};
-                if(!CallAccessor(&acc,wanted[i].name)){ Disable("fault_in_MakeAccessor"); return false; }
+                if(!AccessorFor(wanted[i],&acc)){ Disable("fault_in_MakeAccessor"); return false; }
                 if(acc.row){
                     Accessor copy=acc;             // the callee destroys its copy
                     if(!CallAddRow(map,key,&copy)){ Disable("fault_in_AddRow"); return false; }
@@ -2855,6 +2911,18 @@ namespace
         busy=false;
     }
 
+    // The Invitation's row (memory_rows.hpp). Without it the guards have nothing to ask for.
+    void RowsLog(const std::string& line,bool fault)
+    {
+        if(!fault){ Say(line); return; }
+        Say("JC-ROWS ["+BuildStamp()+"]: "+line);
+        Tell(L"Junon Colosseum: the Invitation is missing",
+             L"The mod could not add the Junon Colosseum Invitation to the game's items, so it won't be in Key Items "
+             L"and the guards won't ask for it. Nothing else about the game is affected.\n\n"
+             L"Please report this on the mod's Nexus Mods page, with the code JC-ROWS and the lines with JunonColosseum in "
+             L"End\\Binaries\\Win64\\ue4ss\\UE4SS.log.");
+    }
+
     class JunonColosseumNative : public RC::CppUserModBase
     {
     public:
@@ -2864,6 +2932,8 @@ namespace
             ModVersion = STR("0.1.0");
             ModDescription = STR("Names the custom deferred noticeboard before native registration; gives the party accessory infusions");
             ModAuthors = STR("CaitGPT");
+            // Now, not in on_unreal_init: the game registers its tables once, before that on some copies.
+            try { memory_rows::Begin((ModDir()/"junon-rows.bin").wstring(),RowsLog); } catch(...) { RowsLog("our rows can't be added: exception",true); }
         }
         // UE4SS's uninstall_mod: end Files' thread before the DLL can go. A
         // process exit never gets here (the thread is simply ended by Windows).

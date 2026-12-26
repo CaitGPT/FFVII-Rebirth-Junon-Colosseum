@@ -1,4 +1,4 @@
-"""Stat-up materia infusions (owner 2026-11-11) and the Equipment carrier rows the mod adds."""
+"""Stat-up materia infusions (owner 2026-11-11) and the materia carriers behind them."""
 import json
 import re
 import sys
@@ -31,11 +31,6 @@ def buffs():
     return json.loads((ROOT / 'data/buffs.json').read_text(encoding='utf-8'))
 
 
-def spec_rows(asset):
-    spec = json.loads((ROOT / 'data/junon-arena.json').read_text(encoding='utf-8-sig'))
-    return [r for t in spec['tables'] if t['asset'] == asset for r in t['rows']]
-
-
 def test_every_stat_up_materia_is_a_common_infusion():
     by_label = {b['label']: b for b in buffs()['buffs']}
     for name, (materia, earrings, effect) in STAT_UPS.items():
@@ -52,19 +47,21 @@ def design():
     return json.loads((ROOT / 'data/course-design.json').read_text(encoding='utf-8'))
 
 
-def test_the_spec_carries_one_hp_up_earrings_clone_per_carrier_infusion_and_rank_rule():
+def test_the_helper_makes_every_carrier_and_the_archive_leaves_equipment_alone():
+    """Issue 902: a replaced Equipment table undid other mods' equipment. The native helper makes the carriers in
+    memory (native/src/materia_carrier.hpp), reading each one's materia back from its number."""
+    assert not [t for t in json.loads((ROOT / 'data/junon-arena.json').read_text(encoding='utf-8-sig'))['tables']
+                if t['asset'].endswith('/Equipment.uasset')]
     wanted = {b['accessory']: b['materia'] for b in buffs()['buffs'] if 'materia' in b}
     assert len(wanted) == 5
-    wanted.update(dict(apply_difficulty.rule_carriers(design())))
-    assert wanted['E_ACC_7106'] == 'M_COM_106'                        # Darkside (rank rule, courses 13-14)
-    rows = spec_rows(apply_buff_wheel.EQUIPMENT)
-    assert len(rows) == len(wanted) == 6
-    for row in rows:
-        # Only the materia changes: the skill type (100, materia at its highest level) and
-        # everyone-can-equip come from HP Up Materia Earrings.
-        assert row == {'name': row['name'], 'cloneFrom': 'E_ACC_0238',
-                       'set': {'SkillEffectName_Array': [wanted[row['name']]]}}
-    assert {r['name'] for r in rows} == set(wanted)
+    wanted.update({m['accessory']: m['materia'] for m in design()['modifiers'] if 'materia' in m})
+    assert wanted['E_ACC_7106'] == 'M_COM_106' and len(wanted) == 6   # Darkside (rank rule, courses 13-14)
+    helper = (ROOT / 'native/src/materia_carrier.hpp').read_text(encoding='utf-8')
+    prefix = dict(re.findall(r"E_ACC_(\d)nnn is (M_[A-Z]{3}_)nnn", helper))
+    assert prefix == {'8': 'M_IND_', '7': 'M_COM_'} and 'id[6] == \'8\' ? "M_IND_" : "M_COM_"' in helper
+    for accessory, materia in wanted.items():
+        assert prefix[accessory[6]] + accessory[7:] == materia
+    assert 'Template = "E_ACC_0238"' in helper and 'MateriaColumn = "SkillEffectName_Array"' in helper
 
 
 def test_materia_goes_only_with_our_own_carrier_range():
@@ -95,13 +92,6 @@ def test_materia_goes_only_with_our_own_carrier_range():
         apply_buff_wheel.validate(d)                                  # one carrier per materia
 
 
-def test_no_carrier_infusion_means_no_equipment_table():
-    d = buffs()
-    d['buffs'] = [b for b in d['buffs'] if 'materia' not in b]
-    spec = {'tables': [{'asset': apply_buff_wheel.EQUIPMENT, 'rows': [{'name': 'stale'}]}]}
-    assert apply_buff_wheel.add_carriers(spec, d) == {'tables': []}
-
-
 def test_seconds_goes_only_on_a_once_a_round_special():
     """Owner 2026-11-11: Turbulent Spirit lasts 60 s each round ('seconds'), and the
     Revival and Time materia infusions are rare."""
@@ -129,8 +119,8 @@ def test_darkside_carries_the_darkside_materia_for_the_party_from_course_thirtee
     """Research 2026-11-11: Darkside's HP cost (5% per ability) and potency (+20% at
     Lv 5) are effects of the Darkside materia M_COM_106 (EffectType 16,
     UseAbilityDarkness), not of BSC_Dark. Command materia earrings (Chakra, Prayer)
-    are type-100 rows like HP Up's, so the rule's carrier clones HP Up Materia
-    Earrings with M_COM_106, numbered 7106 beside Strength Up's 8106."""
+    are type-100 rows like HP Up's, so the rule's carrier is HP Up Materia Earrings
+    with M_COM_106, numbered 7106 beside Strength Up's 8106."""
     assert apply_buff_wheel.carrier_for('M_COM_106') == 'E_ACC_7106'
     assert apply_buff_wheel.carrier_for('M_IND_106') == 'E_ACC_8106'
     d = design()
@@ -141,8 +131,6 @@ def test_darkside_carries_the_darkside_materia_for_the_party_from_course_thirtee
         assert ('BSC_Dark' in rules['party_status']) == darkside, number
     text = next(m['text'] for m in d['modifiers'] if m.get('status') == 'BSC_Dark')
     assert '5% HP' in text and '20%' in text
-    assert {'name': 'E_ACC_7106', 'cloneFrom': 'E_ACC_0238',
-            'set': {'SkillEffectName_Array': ['M_COM_106']}} in spec_rows(apply_buff_wheel.EQUIPMENT)
     assert 'E_ACC_7106' not in {b.get('accessory') for b in buffs()['buffs']}   # a rule, never an infusion
 
 
@@ -160,5 +148,3 @@ def test_a_rule_carrier_needs_its_materia_and_the_matching_row():
                 dict(materia='M_COM_106', accessory='E_ACC_8106')):
         with pytest.raises(ValueError):
             rules_with(**bad)
-    with pytest.raises(ValueError):                                     # one row, two materia
-        apply_buff_wheel.carrier_rows(buffs(), [('E_ACC_8106', 'M_COM_106')])

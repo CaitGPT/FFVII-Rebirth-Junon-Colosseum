@@ -58,7 +58,8 @@ Videos: [the mod](https://www.youtube.com/watch?v=a3EVJoSZH5w) and [how we built
 1. Close the game. Back up your saves.
 2. Extract the release zip into the game folder, the one that holds `End`. It adds:
    - `End/Content/Paks/~mods/JunonColosseum_999_P.pak`, `.ucas` and `.utoc`
-   - `End/Binaries/Win64/ue4ss/Mods/JunonColosseum/` (scripts, the native helper `dlls/main.dll` and `enabled.txt`)
+   - `End/Binaries/Win64/ue4ss/Mods/JunonColosseum/` (scripts, the native helper `dlls/main.dll`, `junon-rows.bin` and
+     `enabled.txt`)
    - `README.txt`, `LICENSE.txt` and `CHANGELOG.md` beside `End`, which you can delete
 3. If `End/Binaries/Win64/ue4ss/Mods/mods.txt` lists `JunonColosseum : 0`, change it to `1`. Otherwise the included
    `enabled.txt` turns the mod on.
@@ -150,9 +151,12 @@ Junon Colosseum works alongside our [Training Dummy](https://github.com/CaitGPT/
   course and shows a message saying this.
 - [No Popups](https://github.com/CaitGPT/FFVII-Rebirth-No-Popups): use its "with Junon Colosseum" version.
 
-Other mods that replace any of the tables listed in [How it works](docs/HOW-IT-WORKS.md#tables) will conflict.
-This includes [Zack and Sephiroth Combat Fix](https://www.nexusmods.com/finalfantasy7rebirth/mods/658): with both
-installed, the game crashes at start-up, because both replace some of the same tables. Use one or the other for now.
+- [Zack and Sephiroth Combat Fix](https://www.nexusmods.com/finalfantasy7rebirth/mods/658) works from version 1.2.7;
+  up to 1.2.6 the game crashed at start-up with both installed. Its gear and item
+  changes show, as neither mod replaces the other's tables.
+
+Other mods that replace any of the tables listed in [How it works](docs/HOW-IT-WORKS.md#tables) will conflict: the game
+uses our version of that table.
 
 ## Known issues
 
@@ -166,6 +170,9 @@ installed, the game crashes at start-up, because both replace some of the same t
 - **Darkside's command in round 1 (courses 13 and 14).** The command that switches Darkside off comes with the
   Darkside materia, which the game gives your fighters between rounds, so in round 1 a fighter may not have it yet.
   The mod charges the HP cost from round 1.
+- **A game tip over the infusion window.** If one of the game's own tutorial tips opens at the same moment as the Mako
+  infusion window, closing the tip lets the fight run on behind the window. Pick or refuse the infusion straight away;
+  a window left open can stay on screen after the course ends. We have seen this twice.
 - **Opposite statuses cancel.** An enemy boon and one of your infusions can cancel each other out (Haste and Slow,
   or Regen and Toxic, for example). This is the game's own rule.
 - **Game updates.** A game update can change the code the native helper relies on. The helper then switches itself

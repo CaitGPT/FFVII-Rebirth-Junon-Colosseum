@@ -1,0 +1,24 @@
+{
+  "tables": [
+    {
+      "asset": "DataObject/Resident/Item.uasset",
+      "rows": [
+        {
+          "name": "key_Mod_JunonColosseumInvitation",
+          "cloneFrom": "key_qst18_TrapMemo",
+          "set": {
+            "UniqueId": "3902",
+            "ItemNameLabel": "Junon Colosseum Invitation",
+            "ItemDetailLabel": "An invitation earned by defeating Roche in Nibel. Grants access to the Junon Colosseum.",
+            "ChapterID_Array": [
+              "Chapt_None"
+            ],
+            "GettableChapterID_Array": [],
+            "SortValue": "3902",
+            "MaxCount": "1"
+          }
+        }
+      ]
+    }
+  ]
+}

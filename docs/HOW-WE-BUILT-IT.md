@@ -60,6 +60,12 @@ header, the archive is packed with retoc's build for this game, and the 16 bytes
 rather than written over the data. Every build is unpacked again and compared chunk by chunk. With that, the map
 loaded, and starting the first course moved Cloud into the Junon arena.
 
+Only the new maps were registered. The replaced tables loaded without it, because the game's own registration fits them.
+In December a player found the gap: beside a mod that registers the same tables with another layout, the game read our
+files by that mod's registration and stopped at start-up. Our first guess, that the other mod removed rows we need, was
+wrong; its tables have every vanilla row. We found the cause by comparing the registrations in both archives and the
+game's own.
+
 The screen then stayed black on "Get Ready", with no enemies, and that is where Codex handed over to Claude.
 
 ## Step 3: ruling things out

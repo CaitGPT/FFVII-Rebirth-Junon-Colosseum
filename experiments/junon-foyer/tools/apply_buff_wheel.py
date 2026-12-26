@@ -88,28 +88,28 @@ def option_label(b):
 # maximum HP by 30%"); the row carries no value of its own. Vanilla has them for
 # HP Up (E_ACC_0238), MP Up (0248) and Luck Up (0249) but not for Strength,
 # Magic, Vitality, Spirit or Speed Up. An infusion with 'materia' next to its
-# 'accessory' names a carrier row this mod adds: a clone of HP Up Materia
-# Earrings with only the materia changed, in our own range E_ACC_8xxx (vanilla
-# rows go up to 0274, 1002, 9201 and 9202). The rows have no Item row, so they
-# can never be owned, sold or shown; the native helper reads them by name like
-# any accessory. The clone keeps HP Up's menu text label, which nothing shows.
+# 'accessory' names a carrier: a copy of the HP Up Materia Earrings row with only
+# the materia changed, in our own range E_ACC_8xxx (vanilla rows go up to 0274,
+# 1002, 9201 and 9202). The native helper makes it in memory when an infusion
+# first asks for it (native/src/materia_carrier.hpp). Up to 1.2.6 the archive
+# held these rows in a replaced Equipment table, which undid other mods'
+# equipment (issue 902).
 # A carrier's number follows its materia, so ids never clash: E_ACC_8nnn for an
-# independent materia M_IND_nnn, E_ACC_7nnn for a command materia M_COM_nnn
+# independent materia M_IND_nnn, E_ACC_7nnn for a command materia M_COM_nnn; the
+# helper reads the materia back from the number
 # (2026-11-11: the Darkside rank rule's carrier, E_ACC_7106 for M_COM_106, which
 # Strength Up's E_ACC_8106 would otherwise collide with). The game's own command
 # materia earrings (Chakra E_ACC_0246 = M_COM_004, Prayer E_ACC_0247 = M_COM_005)
 # use the same skill type 100 as HP Up's, so one template serves both kinds.
 # Rank rules may name carriers too (course-design.json: a modifier with 'materia'
-# and 'accessory'; apply_difficulty.rule_carriers); their rows are added here.
-EQUIPMENT = 'DataObject/Resident/Equipment.uasset'
-CARRIER_TEMPLATE = 'E_ACC_0238'
+# and 'accessory', checked in apply_difficulty.course_rules).
 CARRIER_ID = r'E_ACC_[78]\d{3}'
 MATERIA_ID = r'M_[A-Z]{3}_\d{3}'
 CARRIER_PREFIX = {'IND': '8', 'COM': '7'}
 
 
 def carrier_for(materia):
-    """Our carrier row's id for a materia (M_IND_106 -> E_ACC_8106, M_COM_106 -> E_ACC_7106)."""
+    """Our carrier's id for a materia (M_IND_106 -> E_ACC_8106, M_COM_106 -> E_ACC_7106)."""
     m = re.fullmatch(r'M_([A-Z]{3})_(\d{3})', materia or '')
     if not m or m.group(1) not in CARRIER_PREFIX:
         raise ValueError(f'{materia}: carriers exist for independent (M_IND_) and command (M_COM_) materia only')
@@ -197,31 +197,6 @@ def validate(design, boss_rounds=()):
     for rounds in boss_rounds:
         if any(not isinstance(r, int) or r < 1 for r in rounds):
             raise ValueError('boss rounds are round numbers from 1')
-
-
-def carrier_rows(design, rule_carriers=()):
-    """Our Equipment rows: one per infusion that names a 'materia' (see CARRIER_ID),
-    then one per rank-rule carrier ((accessory, materia) pairs, apply_difficulty.rule_carriers)."""
-    validate(design)
-    pairs = [(b['accessory'], b['materia']) for b in design['buffs'] if 'materia' in b]
-    for accessory, materia in rule_carriers:
-        if accessory != carrier_for(materia):
-            raise ValueError(f'rank rule carrier {accessory}: the carrier for {materia} is {carrier_for(materia)}')
-        if (accessory, materia) not in pairs:
-            pairs.append((accessory, materia))
-    if len({a for a, _ in pairs}) != len(pairs):
-        raise ValueError('a carrier row is named twice with different materia')
-    return [{'name': accessory, 'cloneFrom': CARRIER_TEMPLATE, 'set': {'SkillEffectName_Array': [materia]}}
-            for accessory, materia in pairs]
-
-
-def add_carriers(spec, design, rule_carriers=()):
-    """Replace the spec's Equipment table with the carrier rows (none: no table)."""
-    rows = carrier_rows(design, rule_carriers)
-    spec['tables'] = [t for t in spec['tables'] if t['asset'] != EQUIPMENT]
-    if rows:
-        spec['tables'].append({'asset': EQUIPMENT, 'rows': rows})
-    return spec
 
 
 def lua(design, course_lines=(), boss_rounds=()):

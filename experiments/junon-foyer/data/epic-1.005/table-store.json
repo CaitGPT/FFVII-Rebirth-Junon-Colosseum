@@ -1,0 +1,202 @@
+{
+ "_about": "The game's own load record (container header store entry) of every package our archive replaces, read from the Epic 1.005 containers on 2026-12-25 with tools/read_store_records.py. Our archive repeats these records for its own copies (issue 902): a table that two archives replace is read with the record of whichever archive registers it, so an unregistered copy can be read with another mod's layout and stop the game at start-up. size_flags: the top two bits of the size field.",
+ "game_build": "epic-1.005",
+ "packages": {
+  "End/Content/DataObject/Field/1300-JUNOA/StateChange.uasset": {
+   "package_id": "e1665e335ad01405",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 47819,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Field/1350-JNONT/ObjectEnemyTerritory.uasset": {
+   "package_id": "97cb12a27c32a314",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 168093,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Field/1350-JNONT/StateChange.uasset": {
+   "package_id": "0d3dd99337ef6053",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 624208,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/Action.uasset": {
+   "package_id": "3be4c651882aeeaa",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 339123,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/ActionGroup.uasset": {
+   "package_id": "c46bc8d459ae385a",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 93549,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/BattleCharaSpec.uasset": {
+   "package_id": "ae83e7a52ef839fe",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 129647,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/BattleItemPossession.uasset": {
+   "package_id": "7531866d1e173ce3",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 227378,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/BulletinBoard.uasset": {
+   "package_id": "8e23ad1896d1237c",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 184999,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/Colosseum.uasset": {
+   "package_id": "d7cfe084aea07100",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 62955,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/ColosseumPositionData.uasset": {
+   "package_id": "0f5cc9fc21ac1d27",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 614006,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/EnemyParameter.uasset": {
+   "package_id": "8e1dd0625bfed398",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 185037,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/EnemyTerritory.uasset": {
+   "package_id": "6393c091ee7e6bc7",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 258034,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/EnemyTerritoryLevel.uasset": {
+   "package_id": "9473f9d306fb4dc7",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 173719,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/Hub.uasset": {
+   "package_id": "247e247b79582816",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 515849,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/Item.uasset": {
+   "package_id": "d88b1f72a1bf2e60",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 61860,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/MapIconInfo.uasset": {
+   "package_id": "c5eba922e10ce530",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 91211,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/Object.uasset": {
+   "package_id": "df238a14b72d834d",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 51375,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/ObjectEntryAttributeList.uasset": {
+   "package_id": "bcd8357cebf6a59e",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 105862,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/PlannerEvent.uasset": {
+   "package_id": "91ff149d63b4e5b1",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 177794,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/ResidentObject.uasset": {
+   "package_id": "7949da8b249f04e7",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 220352,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/ResidentStateChange.uasset": {
+   "package_id": "8b1d0ff2ed8f69ad",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 190028,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/ResidentStateTrigger.uasset": {
+   "package_id": "59e10b8a2fec2305",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 275186,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/Reward.uasset": {
+   "package_id": "035a2bca6118456e",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 693946,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/RewardRandom.uasset": {
+   "package_id": "f28422ae84f99f1a",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 20688,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/StateChange.uasset": {
+   "package_id": "67a7c53fd4a2952f",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 250937,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/StateTrigger.uasset": {
+   "package_id": "1d69d9d77b629316",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 537891,
+   "size_flags": 1
+  },
+  "End/Content/DataObject/Resident/StoryFlag.uasset": {
+   "package_id": "1ead2ce682cc7789",
+   "export_count": 1,
+   "export_bundle_count": 1,
+   "load_order": 533906,
+   "size_flags": 1
+  },
+  "End/Content/Level/Game/Field/1300-JUNOA/LevelPlan/1300-JUNOA_LevelPlan_MapPoint_Resident.umap": {
+   "package_id": "784c35dad679ef3f",
+   "export_count": 7,
+   "export_bundle_count": 1,
+   "load_order": 222094,
+   "size_flags": 0
+  }
+ }
+}
